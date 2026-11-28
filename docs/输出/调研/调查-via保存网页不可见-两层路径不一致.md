@@ -75,3 +75,55 @@
 | 沙箱 `sdcard/Android/data/mark.via/files/offline/` | 2 个旧 `.mht`（11:10/17:54） | 候选 C（历史残留） |
 
 **判据**：修好之后，via 离线列表应显示 A∪B 的全部（迁移后合为一处）。
+---
+
+## 八、更正与最终修复（2026-11-28 22:3x）
+
+### 8.1 更正：不是 native Environment
+
+| 检查 | 结果 |
+| --- | --- |
+| via dex 是否含 `buildExternalStorageAppFilesDirs`（native Environment 的 API） | ❌ **不含** |
+| via dex 是否含 `getOpPackageName` | ✅ 含 |
+| 容器 `VirtualContext.getOpPackageName()` | 返回 `VirtualConstants.HOST_PACKAGE`（**宿主包名**，必要偏差：避免 AppOpsManager 校验抛错） |
+
+⇒ 路径来源是 **Java 层 `Environment.getExternalStorageDirectory() + "/Android/data/" + getOpPackageName() + "/files/…"`**，
+**不是** native Environment。
+
+### 8.2 这条机制**早就有文档**（本次是"B 态重新引入同一个 bug"）
+
+| 位置 | 内容 |
+| --- | --- |
+| `docs/架构/架构-native-hook覆盖不到Java层.md` §三（83–90 行） | 精确记录了上述拼接式，并指出"这条路 Java 层发起 → 需要 hook 才能改 → 但 hook 不到" |
+| `NativeHookBridge.kt:492-510` 注释 | 写着 **"否则'保存到 A、从 B 读'，列表永远是空的"** —— 就是本次现象 |
+| `NativeHookBridge.HOST_EXTERNAL_FALLBACK`（=true） | 历史修复：`<host>/Android/data/<host>/…` → guest 的 external 目录 |
+| `PathKinds.kt:209` | 注释"宿主包名兜底的 from" |
+
+**但**：`docs/计划/` 里**没有任何相关条目**（未纳入计划表）；库分类文档只到**库级**（`libandroid_runtime` 属 B 类），
+没有"该库里哪个函数返回什么"的函数级追踪。
+
+### 8.3 旧机制为什么一致、B 态为什么破坏
+
+| 状态 | 保存落点 | 读取路径（翻译后） | 一致？ |
+| --- | --- | --- | --- |
+| 旧（`HOST_EXTERNAL_FALLBACK`） | `<sandbox>/sdcard/Android/data/<guest>/files/<type>` | `Android/data/<host>/files/<type>` → 同处 | ✅ 两边都是真机形状，**都带 `files`** |
+| **B 态（修复前）** | `vsandbox/<guest>/external_files/<type>` | `Android/data/<host>/files/<type>` → `vsandbox/<guest>/external_files/**files**/<type>` | ❌ **差一层 `files`** |
+
+### 8.4 最终修复（`34de226`）：**加精确映射，零迁移**
+
+规则表是**最长前缀优先**（`core/path_rules.cpp` 的 `redirect_path` 取 `len` 最大者），
+所以给 `<host>/files`、`<host>/cache` 加更长前缀即可压过根规则：
+
+```
+/storage/emulated/0/Android/data/com.nextvm.app/files/  →  /storage/emulated/0/vsandbox/<guest>/external_files/
+/sdcard/Android/data/com.nextvm.app/files/              →  同上
+/storage/emulated/0/Android/data/com.nextvm.app/cache/  →  /storage/emulated/0/vsandbox/<guest>/external_files/cache/
+/sdcard/Android/data/com.nextvm.app/cache/              →  同上
+```
+
+（各带/不带尾斜杠两种变体，共 8 条，**只在该 guest 于内容目录外部化名单时注册**。）
+
+**为什么优于"getter 补 files + 迁移"**：
+- 不移动任何已保存文件（3 个 `.mht` 原地可见）；
+- 不改 `getExternalFilesDir` 的现有返回值（不动已验证可用的行为）；
+- 只是把"guest 自拼路径"的翻译结果对齐到 getter 的位置。
