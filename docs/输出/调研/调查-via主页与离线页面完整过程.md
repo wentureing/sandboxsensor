@@ -115,3 +115,68 @@
 - **主页异常：暂停修复**（用户决定），仅保留本文与时间线；
 - 容器 `1.0.0-0f59779` 已包含 `access/stat/lstat/opendir` 的 `libcTrace` 埋点，可用于下一轮"离线列表数据源"的定位；
 - 下一轮测试顺序：`openDiag=1` + `libcTrace=1` → 开离线页面列表 → 读 `libc-trace.log` 的 `opendir/access/stat` 记录。
+---
+
+## 六、23:02 之后的定向观测（openDiag + libcTrace，从零清空 trace）
+
+### 6.1 观测设置
+
+| 项 | 值 |
+| --- | --- |
+| 容器 | `1.0.0-0f59779`（含 `access/stat/lstat/opendir` 埋点） |
+| 开关 | `debug.nextvm.openDiag=1`、`debug.nextvm.libcTrace=1` |
+| 基线 | `/storage/emulated/0/vsandbox` 已被清空，只重建出 `.nomedia` / `icon/` / `webviewwatch-*.log` |
+| trace | 清空后重新累积，`hook stats` = `applied=81 slots=97` |
+
+### 6.2 唯一一条主页记录（决定性）
+
+```
+open dirfd=-1 pid=8767 tid=11161 ret=-1 err=2 flags=0x241
+     who=libjavacore.so
+     path=/storage/emulated/0/vsandbox/mark.via/files/homepage.css
+```
+
+- `flags=0x241` = `O_WRONLY|O_CREAT|O_TRUNC` ⇒ 这是**写入/创建**意图；
+- `err=2 (ENOENT)` ⇒ **父目录当时不存在**；
+- 同一个目录里 `webviewwatch-8767.log` 写入 `err=0` ⇒ **目录后来存在、且 via 有写权限**。
+
+⇒ **结论：via 在"目录还没建好"的时刻就去写 homepage，失败后不重试。**
+
+### 6.3 为什么目录会晚于 via 的写入
+
+`NativeHookBridge.setupAppRedirections` 的 B 态分支只建了：
+
+```kotlin
+java.io.File(externalDataRoot, "files").mkdirs()   // vsandbox/<pkg>/external_data/files
+java.io.File(externalDataRoot, "cache").mkdirs()   // vsandbox/<pkg>/external_data/cache
+```
+
+**漏了内部 `getFilesDir()` 对应的 `vsandbox/<pkg>/files`**（它只在 `VirtualContext.contentDir`
+被调用时才 `mkdirs()`，而 via 的主页写入发生在那之前）。
+
+**这是一处明确的实现缺口（待修，本轮不动）**：bind 时应同时创建
+
+```
+/storage/emulated/0/vsandbox/<pkg>/files
+/storage/emulated/0/vsandbox/<pkg>/cache
+/storage/emulated/0/vsandbox/<pkg>/external_data/files
+/storage/emulated/0/vsandbox/<pkg>/external_data/cache
+```
+
+### 6.4 为什么 `opendir` / `access` / `stat` 埋点一条都没有
+
+| 事实 | 解释 |
+| --- | --- |
+| trace 里 `open` 503 条，`opendir/access/stat/lstat` **0 条** | `File.exists()` / `File.listFiles()` 走 `libcore.io.Linux` 的 **JNI native 方法**（RegisterNatives 注册），**不经 PLT** ⇒ **GOT patch 拦不到** |
+| 与 `docs/架构/架构-native-hook覆盖不到Java层.md` 的结论一致 | 覆盖 Java 层只有 `RegisterNatives` 替换（`JavaIoHooks`）这一条路 |
+
+⇒ **所以"离线页面列表为空"这条，用 native trace 是看不到的**；要观测必须：
+① 打开 `JavaIoHooks`（`RegisterNatives`），或
+② 从 UI 层取证（`uiautomator dump` 看列表项），或
+③ 用 WebView 侧日志。
+
+### 6.5 排除了一个假设
+
+`shared_prefs/features.xml` 只有 `uid` 与 `last_fetched`，**不是"主页已初始化"标记**；
+`vsandbox/mark.via/files/features` 也**不存在**。
+⇒ **"Via 认为已生成所以不重建"这个假设不成立**；真正原因是 6.2 的时序失败。
