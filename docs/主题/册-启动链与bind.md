@@ -33,6 +33,7 @@
 | L5 | `mInitialApplication` 身份（`v138-appctx` 显示 `com.nextvm.app -> com.nextvm.app`） | 待修（行为变更） |
 | L6 | 运行期加载库不 patch（`libnativeloader` 不 patch + `nativeLoad` hook 未生效） | 已用 +5s/+20s 兜底；触发点另立计划 |
 | L11 | `Standard00` 与 guest 内部固定名重叠 | 已登记，未修 |
+| L12 | **多级页面按返回直接退出**（用旧返回 API 的 guest；via 正常） | 已定位未修（`enableOnBackInvokedCallback=true` + `StubActivity : Activity()` 缺桥接），见 `输出/调研/调查-容器内返回键直接退出.md` |
 | — | `slot released stubs slot=1 killed=1/1`（起第二个 Activity 时进程被回收） | 复现 2 次，待观测（见「册-进程与slot」） |
 
 ---

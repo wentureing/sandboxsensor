@@ -84,6 +84,7 @@
 | 14 | **`Runtime.nativeLoad` hook 从未装成功**（待诊断） | 上游 `7cdcf01` 就有（本意修 CheckJNI null caller 崩溃），但 logcat/debug-trace 无 `SUCCESS` 痕迹。批 3 先补"失败分支落盘"，不直接修 |
 | 15 | **5 个 JNI 导出无调用方**（待清理） | `nativeGetRecent`/`nativeClearRecent`/`nativeGetStats`/`nativeResetStats`/`nativeInstall`；`check-jni-contract` 一直提示，批 3 删除 |
 | 16 | **slot 释放误杀**（未复现，待观测） | 派发 `P1$Standard00` 后 `checks.log` 记 `S slot released stubs slot=1 killed=1/1` ⇒ Activity 未进 `onCreate`（首次 W-ext 失败的根因）。批 3 先加 slot 生命周期观测 |
+| 17 | **容器内多级返回直接退出**（暂不修复，仅登记） | `enableOnBackInvokedCallback=true` + `StubActivity : Activity()`（缺 `ComponentActivity` 的 `OnBackPressedDispatcher` 桥接）⇒ 用旧返回 API 的 guest（如 YESPDF）在多级页面按返回一次退到底；via 因自实现 `OnBackInvokedDispatcher` 而正常。证据与修复方案（A 改 manifest / B 换父类）见 `docs/输出/调研/调查-容器内返回键直接退出.md` |
 
 ---
 
