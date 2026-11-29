@@ -229,16 +229,17 @@ jobs:
       # 发包放在单元测试**之前**：单测失败常常只是**依赖下载限流**（实测 Maven Central 429
       # Too Many Requests），与产物质量无关；此时产物仍应可下载使用。
       # 单测失败**仍会让 job 变红**（保留信号），但不再阻断产物发布。
-      # 产物体面化：container-<branch>-<sha>.apk（2026-11-29 起带分支名，便于确认来源）
-      # 例：container-baseline-v150-9a04fd2.apk
+      # 产物体面化：container-<branch>-<container-sha>.apk
+      # sha 必须取**容器仓库**的 HEAD，不是主仓库的 GITHUB_SHA ——
+      # 否则名字里的 commit 与实际代码不符（实测 #167 名叫 eb311ee、代码其实是 9f484c2）。
       - name: Stage artifact
         id: stage
         env:
           CONTAINER_REF: ${{ inputs.ref || 'main' }}
         run: |
           set -euo pipefail
-          SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
-          # 分支名里的 / 会造出子目录，统一换成 _
+          # 容器仓库的真实 HEAD（checkout 到 ./container）
+          SHA="$(git -C container rev-parse --short=7 HEAD)"
           BRANCH="$(echo "${CONTAINER_REF}" | tr '/' '_')"
           mkdir -p out
           SRC="$(find container -path '*/build/outputs/apk/debug/*.apk' | head -n1 || true)"
@@ -250,6 +251,7 @@ jobs:
               *.apk) ;;
               *) echo "::error::artifact must end with .apk: $DST"; exit 1 ;;
             esac
+            echo "container-sha=${SHA}" >> "$GITHUB_OUTPUT"
             echo "path=out/${NAME}" >> "$GITHUB_OUTPUT"
             ls -lh out
           else
