@@ -512,6 +512,28 @@ public final class ProbeRunner {
                 return "THREW " + t.getClass().getSimpleName() + ": " + t.getMessage();
             }
         });
+
+        // X2：跨应用 + 传参 + 隐式 intent —— 让容器内 via 打开指定 URL。
+        // 三件事一起验：①能否派发到另一个 guest（不走容器外）②隐式 ACTION_VIEW 是否被虚拟 PM 解析
+        // ③URI 作为 data 能否到达目标。用 setPackage 限定目标，避免落到系统浏览器。
+        put("X2.open_url_in_via", "crosspkg", "让容器内 via 打开 URL（隐式 ACTION_VIEW + data）", () -> {
+            final String target = "mark.via";
+            final String url = "https://www.bing.com";
+            if (!isGuestInstalledInContainer(target)) {
+                return "SKIPPED (not installed in container: " + target + ")";
+            }
+            try {
+                android.content.Intent i =
+                        new android.content.Intent(android.content.Intent.ACTION_VIEW);
+                i.setData(android.net.Uri.parse(url));
+                i.setPackage(target);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                return "dispatched action=VIEW data=" + url + " pkg=" + target;
+            } catch (Throwable t) {
+                return "THREW " + t.getClass().getSimpleName() + ": " + t.getMessage();
+            }
+        });
     }
 
     /** guest 是否已安装进容器：看容器实例目录下有没有 `<pkg>_<ts>`。 */
