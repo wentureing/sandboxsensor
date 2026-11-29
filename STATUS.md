@@ -85,6 +85,19 @@
 | 15 | **5 个 JNI 导出无调用方**（待清理） | `nativeGetRecent`/`nativeClearRecent`/`nativeGetStats`/`nativeResetStats`/`nativeInstall`；`check-jni-contract` 一直提示，批 3 删除 |
 | 16 | **slot 释放误杀**（未复现，待观测） | 派发 `P1$Standard00` 后 `checks.log` 记 `S slot released stubs slot=1 killed=1/1` ⇒ Activity 未进 `onCreate`（首次 W-ext 失败的根因）。批 3 先加 slot 生命周期观测 |
 | 17 | **容器内多级返回直接退出**（暂不修复，仅登记） | `enableOnBackInvokedCallback=true` + `StubActivity : Activity()`（缺 `ComponentActivity` 的 `OnBackPressedDispatcher` 桥接）⇒ 用旧返回 API 的 guest（如 YESPDF）在多级页面按返回一次退到底；via 因自实现 `OnBackInvokedDispatcher` 而正常。证据与修复方案（A 改 manifest / B 换父类）见 `docs/输出/调研/调查-容器内返回键直接退出.md` |
+| **18** | **加载监视规则表与 hook 表缺一致性校验**（2026-11-29 登记，暂不编码） | 见下方 §2.1 |
+
+### 2.1 缺陷 #18 详情：规则表 ↔ hook 表缺交叉校验
+
+| 项 | 内容 |
+| --- | --- |
+| **现象** | `LibAllowDefaults.LOAD_MONITOR` / `kLoadMonitorRules` 里放行了 `libdl.__loader_android_dlopen_ext`，但 **`g_hook_entries` 里没有这个符号** ⇒ `strcmp(sym_name, g_hook_entries[h].symbol)` 永不匹配 ⇒ M2 **白放行**，`applied` 恒为 0 |
+| **为什么难发现** | 两份常量分属两个文件（`core/lib_filter.cpp` 的 `kLoadMonitorRules` vs `native-hook.cpp` 的 `g_hook_entries`），**没有编译期或测试期交叉校验**；症状与"库级 skip 短路"完全一样（都是 `applied=0`），本轮排查时被前一个 bug 掩盖 |
+| **已发生的代价** | 本轮为它多跑了一轮真机（`3e0d9e3` 时只有 `load monitor allow` 没有 `patch syms:`），并误判过两次 |
+| **建议修法（择一）** | ①**单一来源**：把规则表与 hook 表都定义在 `lib_filter` 可访问的头里，规则表直接引用 hook 表的符号名；②**启动期断言**：`nativeInit` 末尾遍历 `kLoadMonitorRules`，每个 `sym_exact` 必须能在 `g_hook_entries` 找到，否则 `ns_write_diag_line(hook-syms.log)` 打 `load monitor CONFIG ERROR`；③**host 测试**：导出一个 `const char* const kHookSymbols[]`，测试断言"规则表符号 ⊆ hook 符号集" |
+| **推荐** | **②+③**：② 保证真机上立刻可见，③ 保证 CI 上能拦。①改动面最大但最彻底 |
+| **优先级** | **P2**：不阻塞当前验证，但**下次给加载监视加规则前必须先做**（否则同一个坑会再踩） |
+| **同类风险（顺带登记）** | `LibAllowDefaults.SYM_ALLOW`（G3）与 `g_hook_entries` 也是两份常量，存在同样的漏配风险 |
 
 ---
 
