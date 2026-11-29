@@ -15,9 +15,24 @@
 ## 二、能力生效状态（2026-11-25 快照）
 
 > 判据：**"代码存在" ≠ "生效"**。本表只记"实测/代码证据确认生效"的项。
+> **2026-11-29 更新**：新增 B1/G1-G3/档位/`hook-syms.log`/`libcTrace` 三字段/`.rela.dyn` 缺失/加载监视缺失/探针时序 等行。
 
 | 能力 | 状态 | 证据 / 备注 |
 | --- | --- | --- |
+| **B1 诊断路径前缀豁免** | ✅ **生效** | `[诊断路径]` 默认 `/data/user/0/com.nextvm.app/files/`；`diag_no_xlat` 在 `applied=81` 时达 **250**。见 `../输出/变更/20261128-分层开关与日志配置计划.md` §十一 |
+| **G1 旧配置缺新节自动补默认** | ✅ **生效** | 删掉 `[诊断路径]` 整节 → 重启 → 自动重建，其它节保留 |
+| **G2 native 诊断落文件** | ✅ **生效** | `checks.log` 出现 `diag roots set: count=1 csv=…` |
+| **G3 `hook stats` 诊断字段** | ✅ **生效** | 含 `rules=<native 规则数>`（实测 `22`）与 `diag_no_xlat=<n>` |
+| **A 符号级诊断 `hook-syms.log`** | ✅ **生效** | `libprobe.so` → `applied=12 syms=[open,stat,access,fopen,mkdirat,openat,syscall,mkdir,rename,unlink,__system_property_get,dl_iterate_phdr]` |
+| **`libcTrace` 三字段** | ✅ **生效（`04df55c`）** | 每行含 `translated=` / `actual=` / `rules=`；过滤放宽到 `/data/data/`、`/data/user/` 与 `libprobe` |
+| **`[层级档位]` 四级档位** | ✅ **生效** | `bare/isolate/content/full` + `TIER_SET/TIER_LIST`；首次生成的 conf 即含该节；`mark.via=content` 与旧模板等价 |
+| **via 主页（B 态 + `content`）** | ✅ **生效** | 干净安装后生成 `homepage2.html`(6349)/`homepage.css`(5661)/`features`(751)，截图正常 |
+| **via 离线页面列表** | ❌ **未解决（via 侧）** | 文件保存成功（616 KB 落 `external_data/files/offline/`）但列表为空；`applied=0` 属正常、WebView 写在 isolated 进程。见 `../输出/调研/结论-干净安装后离线保存异常的定位.md` |
+| **native GOT patch 覆盖范围** | ⚠️ **默认只覆盖 app 库** | `openDiag=0` + `LibAllowDefaults` 空 ⇒ 系统库不 patch；`javaIo=0` ⇒ Java 层不装 |
+| **`.rela.dyn`（`DT_RELA`）遍历** | ❌ **缺失** | 只遍历 `DT_JMPREL`；全局函数指针调用漏 patch。见 `../输出/调研/评估-待补缺陷的官方性与性能影响.md` |
+| **GOT 写后内存屏障** | ❌ **缺失** | 实测 `__sync_synchronize`/`dmb`/`atomic_thread_fence` **全 0 命中** |
+| **加载监视（`System.loadLibrary`）** | ❌ **缺失** | `libart.so`/`libdl.so` 从未被 patch ⇒ `hooked_android_dlopen_ext` 看不到。方案见 `../设计/设计-嵌合方案v2-联网核实后完善.md` |
+| **探针 `N03–N09`** | ❌ **红（时序）** | 测试完成 `16:35:16.9` vs patch 完成 `16:35:21.2`（晚 4.3 s）。见 `../输出/调研/结论-探针N03-N09是测试早于延迟patch.md` |
 | Binder 代理（AM/PM/系统服务） | ✅ 生效 | `installAllProxies` 在 `VirtualEngine.initialize()`（每进程） |
 | `VirtualContext` 路径改写（26 个 override） | ✅ 生效 | 探针 W36：`getFilesDir()` 返回沙箱真路径 |
 | native GOT/PLT patch（被 patch 的 so） | ✅ 生效 | 架构文档 + `NS_HOOK_SYSTEM_LIBS=0` 日志 |

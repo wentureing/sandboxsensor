@@ -48,6 +48,29 @@
 | 靠 Java 层 hook 覆盖系统库代访问 | `File` 走 libjavacore（系统库，不 patch）；NIO 0/38 未实现 |
 | 认为 `patched` 就是"打上的库数" | 见 N-h，语义偏松 |
 | 把 GOT patch 当成"能拦所有文件访问" | `dlsym`/raw syscall/JIT 三条绕过（N-e/N-f） |
+| **`applied=0` ⇒ hook 坏了** | 2026-11-29 核验：via 是纯 Java（`so count=0`），没有可 patch 的库，`0` 天然成立 |
+| **`libcTrace` 无记录 ⇒ hook 没生效** | trace 有过滤条件；且 `dlopen` 前后有时序窗口。见 `../输出/调研/调查-patch时机与动态加载覆盖.md` |
+| **`Path redirect:` 日志 ⇒ native 有规则** | 那条日志来自 `dumpPathRedirections`，只打 Kotlin 侧快照；native 侧看 `hook stats` 的 `rules=` |
+| **`clear_cache` 是必须补的缺陷** | GOT 是数据、经 `blr` 间接跳转 ⇒ 不需 icache 清理（手册明文 "no cache flush"）。真正缺的是**内存屏障** |
+| **引入 shadowhook / bhook 解决加载监视** | 前者违背"不做 inline hook"，且只借"加载通知"需引入 prebuilt `.so`；后者能力 ≈ 现有。见 `../设计/设计-引入shadowhook的路线差异与代价.md` |
+| **全量 patch `libart.so`** | 它的 PLT 还含 `open/stat/access/opendir/rename/unlink/mkdir`（设备实测）⇒ 会改变 ART 自身文件访问 |
+
+---
+
+## 二之二、2026-11-29 新增现行结论
+
+| # | 结论 | 证据 |
+| --- | --- | --- |
+| 1 | **`hook-syms.log`**：每个库实际打上的 GOT 符号清单（只对 app/沙箱库写） | `libprobe.so` → `applied=12 syms=[open,stat,access,fopen,mkdirat,openat,syscall,mkdir,rename,unlink,__system_property_get,dl_iterate_phdr]` |
+| 2 | **`hook stats` 新增 `rules=`（native 侧规则数）与 `diag_no_xlat=`** | 实测 `rules=22`；`applied=81` 时 `diag_no_xlat=250` |
+| 3 | **`libcTrace` 每行含 `translated=` / `actual=` / `rules=`** | `04df55c`；过滤放宽到 `/data/data/`、`/data/user/`、`libprobe` |
+| 4 | **两个真实缺口：`.rela.dyn`（`DT_RELA`）未遍历；GOT 写后无内存屏障** | 实测 `dmb`/`__sync_synchronize` 全 0 命中；手册 §3.6.2 明确 `GLOB_DAT` 在 `DT_RELA` |
+| 5 | **两个缺口继承自上游 `7cdcf01`**（上游 `clear_cache` 与 `hooked_dlopen` 均零命中） | `../输出/调研/调查-与xHook的关系及上游继承缺陷.md` |
+| 6 | **patch 时机三段式**：`attachBaseContext` 首扫 → `dlopen` 返回后补 → `GuestDiagnosticsRegistration` 的 5s/20s 定时补偿 | 4.3s 窗口实测 |
+| 7 | **`System.loadLibrary` 的加载在 `libart.so` 内部**，而 `libart` 从不被 patch ⇒ 现有 `hooked_android_dlopen_ext` 看不到 | `libart.so` 的 PLT 实测含 `android_dlopen_ext` |
+| 8 | **加载监视的低成本方案**：允许 `libart.so` 只 patch `android_dlopen_ext`、`libdl.so` 只 patch `__loader_android_dlopen_ext`（各 1 符号） | `../设计/设计-嵌合方案v2-联网核实后完善.md` |
+| 9 | **该方案的上限**：patch 发生在 `dlopen` 返回前但**晚于该库的 `.init_array`** | 手册 §4.4；实测 `libprobe.so` 有 3 个构造函数、`libart.so` 331 个 |
+| 10 | **PLT hook 的物理上限**：只能拦"经过被 patch 库的 PLT"的调用；`dlsym`/raw syscall/`libart` 内部直调都拦不到 | `../输出/调研/调查-加载即hook的权威实现核对.md` |
 
 ---
 
@@ -56,9 +79,10 @@
 | # | 事项 | 现状 |
 | --- | --- | --- |
 | 1 | "含包名/不含包名"这类**字符串判定**在别的 ROM 是否一致 | 只在本机（vivo Android 15）验证 |
-| 2 | `Runtime.nativeLoad` hook 为何从未装成功 | 无 SUCCESS 日志（`STATUS` #14 待诊断） |
+| 2 | **`Runtime.nativeLoad` hook 为何从未装成功** | **2026-11-29 部分解答**：现有 hook 挂在 `libart`/`libdl` 之外的 app 库上，而 `nativeLoad` 在 `libart` 内部直调 ⇒ 天然看不到。修法见册 §二之二 第 8 条 |
 | 3 | `libs=415` 是"回调次数"还是"唯一库数" | 观测上是累计回调（`415→843→1271`），未在代码里确认计数点语义 |
 | 4 | seccomp 作为"一层全骗"的可行性 | 已实现 SIGSYS + USER_NOTIF，但**性能/可检测性未评估**（只作诊断） |
+| 5 | `libprobe.so` 的 3 个 `.init_array` 构造函数里是否有 I/O | 待用 `libcTrace` 实测（看是否有 open 早于 `patch syms:`） |
 
 ---
 
@@ -88,3 +112,13 @@
 | `现状/现状-native全景与计划台账.md` | 全景 + 计划台账（R2 状态） |
 | `现状/现状-native-关键过程基线.md` | **判据表**（每批对照） |
 | `输出/记录/记录-native-hook作用域与污染.md` | 污染面实测（RenderThread SIGABRT 等） |
+| **`设计/设计-嵌合方案v2-联网核实后完善.md`** | **2026-11-29 现行加载监视方案**（唯一执行依据） |
+| `设计/设计-嵌合方案-加载监视与GOT hook.md` | v1，**已被 v2 取代**，仅作演进记录 |
+| `设计/设计-引入shadowhook的路线差异与代价.md` | 为什么**不引入** inline hook（否决依据） |
+| `输出/调研/评估-待补缺陷的官方性与性能影响.md` | 四个候选缺陷的真伪/官方性/性能判定 |
+| `输出/调研/调查-与xHook的关系及上游继承缺陷.md` | 血缘：两缺口继承自上游 `7cdcf01` |
+| `输出/调研/调查-patch时机与动态加载覆盖.md` | 三段式时机 + 三层根因 |
+| `输出/调研/调查-加载即hook的权威实现核对.md` | shadowhook 真实机制 + PLT hook 物理上限 |
+| `输出/调研/调研-init_array技术形态与对patch时机的影响.md` | 方案上限的量化说明 |
+| `输出/调研/结论-探针N03-N09是测试早于延迟patch.md` | 4.3s 窗口实测与归因方法 |
+| `输出/调研/研判-三个修复方向与xHook对照.md` | 三方向研判（⚠️ 其中 `clear_cache` 判断已被修正） |
