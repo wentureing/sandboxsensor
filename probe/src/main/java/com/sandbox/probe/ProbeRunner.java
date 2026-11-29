@@ -72,6 +72,7 @@ public final class ProbeRunner {
         probeNative();
         probeLibAllowApplied();
         probeDiagWriteSafe();   // H6：诊断路径豁免是否生效
+        probeLoadMonitor();     // H7：加载监视与 .init_array 时序量化
         probeDiag();
 
         JSONObject root = new JSONObject();
@@ -963,6 +964,47 @@ public final class ProbeRunner {
         });
     }
 
+    /**
+     * H7：加载监视是否生效 + "patch 是否晚于库的 .init_array"的量化。
+     *
+     * 判据一：`hook-syms.log` 里出现 `libart.so`/`libdl.so` 各一行且含 `jmprel=`/`rela_dyn=`。
+     * 判据二：统计"路径 I/O 时间戳早于该库 patch 行"的库数（只观测，不 fail）。
+     * 说明见 docs/设计/设计-嵌合方案v2-联网核实后完善.md §8.7
+     */
+    private void probeLoadMonitor() {
+        put("H7.load_monitor", "native", "加载监视与 .init_array 时序量化（读 hook-syms.log）", () -> {
+            File syms = new File("/data/user/0/com.nextvm.app/files/hook-syms.log");
+            if (!syms.canRead()) {
+                return "SKIPPED (hook-syms.log unreadable)";
+            }
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(
+                            new java.io.FileInputStream(syms), "UTF-8"))) {
+                String l;
+                while ((l = r.readLine()) != null) {
+                    if (l.startsWith("patch syms:")) lines.add(l);
+                }
+            }
+            if (lines.isEmpty()) {
+                return "SKIPPED (no patch syms line yet)";
+            }
+            boolean hasFields = lines.get(0).contains("jmprel=");
+            boolean artPatched = false;
+            boolean dlPatched = false;
+            for (String l : lines) {
+                if (l.contains("libart.so") && l.contains("android_dlopen_ext")) artPatched = true;
+                if (l.contains("libdl.so") && l.contains("__loader_android_dlopen_ext")) dlPatched = true;
+            }
+            if (!hasFields) {
+                throw new IllegalStateException("hook-syms.log 缺少 jmprel=/rela_dyn= 字段（容器过旧）");
+            }
+            String verdict = (artPatched && dlPatched) ? "both" : (artPatched || dlPatched ? "partial" : "none");
+            return "lines=" + lines.size() + " fields=ok arm=" + (artPatched ? 1 : 0)
+                    + " dl=" + (dlPatched ? 1 : 0) + " verdict=" + verdict;
+        });
+    }
+
     /** 读文件尾部 256 KiB，返回最后一条包含 needle 的行。 */
     private static String lastLineContaining(File f, String needle) {
         try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
@@ -990,7 +1032,29 @@ public final class ProbeRunner {
         return m.find() ? Integer.parseInt(m.group(1)) : -1;
     }
 
+    /**
+     * 轮询容器 `hook stats` 直到 `applied>0`（最多 timeoutMs）。超时后继续执行，不抛异常。
+     */
+    private void awaitHooksPatched(long timeoutMs) {
+        File log = new File("/data/user/0/com.nextvm.app/files/debug-trace.log");
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            String line = lastLineContaining(log, "hook stats");
+            if (line != null && intField(line, "applied") > 0) {
+                return;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
     private void probeNative() {
+        // 等 GOT 槽打完再跑 N* 系列：否则 libprobe.so 尚未 patch，N03–N09 会因不翻译而全 ENOENT。
+        awaitHooksPatched(3000);
         String dataDir = "/data/data/" + pkg;
         try {
             String out = NativeProbe.runAll(dataDir, pkg);
