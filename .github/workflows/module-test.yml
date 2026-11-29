@@ -122,6 +122,14 @@ jobs:
         # 谁再把长度手写成数字，这一步就红（--strict）。
         run: node tools/analyze/verify-deleted-suffix.mjs --root ../container --strict
 
+      - name: Check hook/allow/monitor tables are consistent (defect #18 guard)
+        working-directory: sensor
+        # 2026-11-29：缺陷 #18 —— kLoadMonitorRules 放行了 libdl.__loader_android_dlopen_ext，
+        # 但 g_hook_entries 没有该符号 => 规则永不生效、applied 恒 0、无任何报错。
+        # 这一步断言三条子集/相等关系，防止同一份信息写两遍后不同步。
+        # 见 docs/输出/调研/评估-双份常量表的同类缺陷排查.md
+        run: node tools/lint/check-hook-tables.mjs --repo ../container
+
   # 仅编译 :app（Gradle 会自动带上全部 :feature:*）—— 2026-11-27 新增，用户允许。
   # 动机：feature/app 层的 Kotlin 类型错误只有编译器能查，而 matrix 只编 :core:*，
   # 这类错误已两次漏到 container-build（5 分钟）：
