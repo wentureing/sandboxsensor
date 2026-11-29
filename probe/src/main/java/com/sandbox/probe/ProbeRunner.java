@@ -71,6 +71,7 @@ public final class ProbeRunner {
         probeUiEntries();  // P24-P27  uiprobe（PopupWindow / 子窗口，来自 UiProbe）
         probeNative();
         probeLibAllowApplied();
+        probeDiagWriteSafe();   // H6：诊断路径豁免是否生效
         probeDiag();
 
         JSONObject root = new JSONObject();
@@ -931,6 +932,34 @@ public final class ProbeRunner {
             }
             return "libAllow=" + libAllow + " applied=" + applied + " slots=" + slots
                     + " verdict=ok";
+        });
+    }
+
+    /**
+     * H6：诊断路径前缀豁免是否生效。
+     *
+     * 判据：容器 `hook stats` 里出现 `diag_no_xlat=` 字段。
+     * 说明见 docs/输出/变更/20261128-分层开关与日志配置计划.md §4.1.5
+     */
+    private void probeDiagWriteSafe() {
+        put("H6.diag_write_safe", "native", "诊断路径豁免是否生效（读 hook stats 的 diag_no_xlat）", () -> {
+            File stats = new File("/data/user/0/com.nextvm.app/files/debug-trace.log");
+            if (!stats.canRead()) {
+                return "SKIPPED (container log unreadable)";
+            }
+            String line = lastLineContaining(stats, "hook stats");
+            if (line == null) {
+                return "SKIPPED (no hook stats line)";
+            }
+            if (!line.contains("diag_no_xlat=")) {
+                throw new IllegalStateException(
+                        "hook stats 缺少 diag_no_xlat 字段（容器版本过旧或字段未接线）");
+            }
+            int v = intField(line, "diag_no_xlat");
+            if (v < 0) {
+                throw new IllegalStateException("diag_no_xlat 解析失败: " + line);
+            }
+            return "diag_no_xlat=" + v + " verdict=ok";
         });
     }
 
