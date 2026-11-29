@@ -494,19 +494,39 @@ public final class ProbeRunner {
         });
 
         // X1（2026-11-27）：跨应用启动 —— 容器内 A 打开 B 的最小判据。
-        // 用另一个已装 guest（via）的 LAUNCHER Activity 作为目标；无异常 = 解析并派发成功。
-        // 副作用：本项会真的把 via 拉起来（因此放在 crosspkg 组末尾；不改变其它项结果）。
+        // **前置守卫**：目标必须已在容器内安装，否则 startActivity 会落到容器外的真实 app
+        // （实测 mark.via 未装进容器时会把真 via 拉起来，且 BinderWrap 不改写）。
         put("X1.cross_guest_start", "crosspkg", "startActivity to another guest", () -> {
+            final String target = "mark.via";
+            final String targetAct = "mark.via.Shell";
+            if (!isGuestInstalledInContainer(target)) {
+                return "SKIPPED (not installed in container: " + target + ")";
+            }
             try {
                 android.content.Intent i = new android.content.Intent();
-                i.setClassName("mark.via", "mark.via.Shell");
+                i.setClassName(target, targetAct);
                 i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
                 ctx.startActivity(i);
-                return "dispatched target=mark.via/mark.via.Shell";
+                return "dispatched target=" + target + "/" + targetAct;
             } catch (Throwable t) {
                 return "THREW " + t.getClass().getSimpleName() + ": " + t.getMessage();
             }
         });
+    }
+
+    /** guest 是否已安装进容器：看容器实例目录下有没有 `<pkg>_<ts>`。 */
+    private static boolean isGuestInstalledInContainer(String pkg) {
+        java.io.File root = new java.io.File("/data/user/0/com.nextvm.app/files/virtual/data");
+        String[] dirs = root.list();
+        if (dirs == null) {
+            return false;
+        }
+        for (String d : dirs) {
+            if (d.startsWith(pkg + "_")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // --------------------------------------- Java 系统属性（新大类）
