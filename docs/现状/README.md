@@ -32,6 +32,7 @@
 | **`.rela.dyn`（`DT_RELA`）遍历** | ❌ **缺失** | 只遍历 `DT_JMPREL`；全局函数指针调用漏 patch。见 `../输出/调研/评估-待补缺陷的官方性与性能影响.md` |
 | **GOT 写后内存屏障** | ❌ **缺失** | 实测 `__sync_synchronize`/`dmb`/`atomic_thread_fence` **全 0 命中** |
 | **加载监视（`System.loadLibrary`）** | ❌ **缺失** | `libart.so`/`libdl.so` 从未被 patch ⇒ `hooked_android_dlopen_ext` 看不到。方案见 `../设计/设计-嵌合方案v2-联网核实后完善.md` |
+| **`dlsym` 直调 / raw syscall 兜底** | ❌ **不存在（且明确不做）** | `dlsym` 是原理边界（探针 `H1` 固定为"预期绕过"）；`hooked_syscall` 只记日志；seccomp 只作诊断。见 `现状-dlsym直调与raw-syscall的兜底现状与代价.md` |
 | **探针 `N03–N09`** | ❌ **红（时序）** | 测试完成 `16:35:16.9` vs patch 完成 `16:35:21.2`（晚 4.3 s）。见 `../输出/调研/结论-探针N03-N09是测试早于延迟patch.md` |
 | Binder 代理（AM/PM/系统服务） | ✅ 生效 | `installAllProxies` 在 `VirtualEngine.initialize()`（每进程） |
 | `VirtualContext` 路径改写（26 个 override） | ✅ 生效 | 探针 W36：`getFilesDir()` 返回沙箱真路径 |
