@@ -94,3 +94,45 @@ README 前几行：
 > **权威的"加载即 hook"= inline hook linker 的 `soinfo::call_constructors()`（shadowhook 的做法）。
 > 我们不做 inline hook，所以只能选"轮询 + Java 层拦截"这条组合，
 > 或者**有意识地**把 `libdl.so` 纳入"可 patch 的系统库"白名单（比 `libart` 安全得多）。**
+---
+
+## 六、我们不用 shadowhook，那它的结论该不该参考？（采纳说明）
+
+**该参考，但只参考"问题 → 必经点"的对应关系，不参考实现选型。**
+
+### 6.1 可采纳的三条洞察（与实现无关）
+
+| # | 洞察 | 我们的等价做法 |
+| --- | --- | --- |
+| **①** | **"加载即 hook"必须挂在"所有加载路径的必经点"上** | 我们的必经点是 **Java 层的 `Runtime.loadLibrary0`**（所有 `System.loadLibrary` / `load` 都经过它） |
+| **②** | **native 侧的必经点是 linker**（`soinfo::call_constructors()`），因为 `dlopen` 与 `Runtime.nativeLoad` 最终都落到 linker | 我方若要碰 native 必经点，**最小代价是 patch `libdl.so` 的 `__loader_android_dlopen_ext`**（`libdl.so` 的 PLT 只有 12 个 `__loader_*` 符号，本机已实测），**不是 `libart.so`** |
+| **③** | **"库还没加载时先登记，加载后自动生效"是正解**（`shadowhook_hook_sym_name` 的语义） | 我们可以维护一份"待 patch 库清单"：`loadLibrary0` 拿到库名 → 若命中清单 → `loadLibrary` 返回后立即 `patchNewlyLoaded()` |
+
+### 6.2 不可采纳的一条（实现选型）
+
+| 项 | 结论 |
+| --- | --- |
+| **inline hook linker** | ❌ 违反本项目"不做 inline hook"的既有约束（inline hook 需按 Android 版本适配、且与 ART/Chromium 的 signal handler 摩擦） |
+| 引入 shadowhook / bhook 作为依赖 | ❌ 违背"充分利用上游、最小依赖"的取向；且它们的能力 ≈ 我们现有 + 更好的加载监控，为这一点引入两套 hook 框架不划算 |
+
+### 6.3 结论对"我们该做什么"的实际影响
+
+shadowhook 的取证**不是**让我们改用 inline hook，而是给出**上界证明**：
+
+> **要 100% 覆盖"任何库在任意时刻被加载"，native 侧只有 inline hook linker 一条路。**
+> 我们不接受这条路，所以**必须在覆盖面上做明确取舍**，并把取舍写成文档，而不是含糊地"以为已经覆盖了"。
+
+**按目标给判据**：
+
+| 目标 | 是否需要覆盖 `System.loadLibrary` | 需要做到哪一步 |
+| --- | --- | --- |
+| **目标 1（via / WebView）** | **不需要**（via 是纯 Java，`so count=0`） | 现状即可 |
+| **目标 2（MT 文件浏览）** | 可能需要（取决于 MT 是否在运行期 `load` 自己的 so） | P1（缩短轮询）通常足够 |
+| **目标 3（跨应用启动）** | 可能需要（B 应用的 native 库在被启动时加载） | P1 + P2（Java 层拦 `loadLibrary0`） |
+| **探针测试（N03–N09）** | 不需要 | **只要 P1** |
+
+### 6.4 一句话
+
+> **shadowhook 对我们最大的价值是"划清物理边界"：它证明了不 inline hook linker 就无法做到 100% 覆盖。
+> 于是我们的选择变成"有意识地接受覆盖率上限"，而不是"以为已经全覆盖"。
+> 实践上只需 P1（轮询 200ms）与 P2（Java 层拦 `loadLibrary0`），不需要引入任何第三方 hook 框架。**
