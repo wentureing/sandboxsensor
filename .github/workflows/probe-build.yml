@@ -170,14 +170,16 @@ jobs:
           echo "::notice::探针签名一致（install -r 可用）"
 
       # 产物体面化：不要 app-debug.apk 这种通用名，也不要在 artifact 里带多级目录
+      # 2026-11-29 起带分支名：probe-<branch>-<sha>-<abi>.apk
       - name: Stage artifact
         id: stage
         run: |
           set -euo pipefail
           SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
+          BRANCH="$(echo "${GITHUB_REF_NAME:-main}" | tr '/' '_')"
           mkdir -p out
           SRC="$(ls probe/build/outputs/apk/debug/*.apk | head -n1)"
-          DST="out/probe-${SHA}-${PROBE_ABI}.apk"
+          DST="out/probe-${BRANCH}-${SHA}-${PROBE_ABI}.apk"
           cp "$SRC" "$DST"
           # 产物约定：文件名必须 .apk 结尾
           case "$DST" in
