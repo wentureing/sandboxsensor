@@ -220,4 +220,18 @@ adb -s 10AFA8169Z0039G install -r -t dist\c-32088b3.apk
 
 ## 实际变更
 
-（实施后追加，见 `.actual.diff`）
+（完整 diff 见同目录 `20261130-patchA-patchB-双路线实验.actual.diff`）
+
+| 项 | 计划 | 实际 | 差异原因 |
+| --- | --- | --- | --- |
+| `exp/patchA` | `d_ptr` 归一化 + 256MB 窗口 + 诊断 | **一致**（commit `29b40c6`，+50/-5） | — |
+| `exp/patchB` | 只 patch 刚加载的库 | **一致**（commit `8b1fb80`，+90/-21） | — |
+| B 是否带 A 的防御 | 计划 §五 R3 写"B 也带 A 的校验" | **实际不带**（保持单一变量） | 若 B 也加 A 的归一化，就无法区分"是遍历范围还是 d_ptr 假设"救的；两个分支保持各自唯一变量，才能用判据反推根因 |
+| B 的 `request_patch_pass` | 计划写"保留" | **实际删除**（连同 `g_patch_dirty`） | hook 不再触发全量 pass，保留会变成"永不消费的 dirty"且触发 `-Wunused-function`；全量遍历只留给 `nativeInit` 首趟与 `whiteList` 重评（`patch_newly_loaded_libraries` 仍有 3 处非线程调用） |
+| CI 并发 | group 纳入 `inputs.ref` | **一致**（`37ddd79`） | 实测两个 run（`46387957779` / `46387965224`）同时 `in_progress`，未互相取消 |
+
+**静态检查**：两分支 `tools/tmp/paren-check.mjs` 均 `✓ 平衡`（A：`()`4572 `{}`1132 `[]`526；B：`4582/1137/530`）。
+
+**CI**：`ref=exp/patchA` → run `46387957779`；`ref=exp/patchB` → run `46387965224`（均 `workflow_dispatch`，`head_sha=37ddd79`）。
+产物名按容器 sha 命名：`container-exp_patchA-29b40c6.apk` / `container-exp_patchB-8b1fb80.apk`。
+
