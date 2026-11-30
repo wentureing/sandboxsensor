@@ -3,7 +3,7 @@ import ssl
 import urllib.request
 import re
 
-PROXY = "http://127.0.0.1:7897"
+PROXY = "http://127.0.0.1:12450"
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE

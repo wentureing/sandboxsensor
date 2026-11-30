@@ -6,7 +6,7 @@ import urllib.request
 OUT = "tools/pylib"
 os.makedirs(OUT, exist_ok=True)
 
-PROXIES = ["http://127.0.0.1:7897", "http://127.0.0.1:12450", None]
+PROXIES = ["http://127.0.0.1:12450", None]
 
 MIRRORS = [
     ("aliyun", "https://maven.aliyun.com/repository/public/com/android/tools/smali/{n}/3.0.5/{n}-3.0.5-fat.jar"),

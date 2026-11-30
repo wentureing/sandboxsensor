@@ -1,6 +1,7 @@
 # 项目状态（STATUS）
 
-> 最后更新：**2026-11-30 凌晨**（容器代码 `32088b3`；探针 `edf2dbe`；主仓库文档 `edf2dbe`）
+> 最后更新：**2026-11-30 傍晚**（容器代码 `32088b3`；探针 `edf2dbe`；设备已装 `1.0.0-edf2dbe`；
+> B′ 异步化候选 V1–V6 已验：**V2/V6 仍 FAIL**，见 `docs/输出/记录/记录-20261130-加载监视异步化真机验证.md`）
 > 本文件只回答「当前状态」。文档怎么找见 `docs/README.md`；
 > **历史事实/边界**见 `docs/输出/记录/记录-STATUS20261125-归档.md`；
 > **被推翻的结论**见 `docs/archive/错误结论-2026-11/`（引用任何结论前先对照一遍）。
@@ -9,12 +10,29 @@
 
 ## 0. 一句话现状
 
-**`X2` 打通：探针让容器内 via 打开 `https://www.bing.com`，页面完整渲染**（跨应用 + 传参 + 隐式 intent 三合一）。
-加载监视（M1/M2）确认生效（`applied=2 slots=17`）。
-**探针仍会在 `nCreateProxy` 崩** —— 根因已定位为「加载监视 hook 在 EGL/GLES 的 `dlopen` 返回路径上做全量 patch」，
-已改为**异步（B′）**并修掉 `UiProbe` 时机，**新产物待验证**。
+**加载监视异步化（B′）已真机验证：放大因素消掉了，但崩溃没消失 —— 崩点从 `dlopen` 返回路径
+移到专用 patch 线程里的 `patch_library_got`（遍历到未重定位/已卸载的库，`d_ptr=0x9d98` 被当指针解引用）。**
+`applied=2 slots=17` 与图形栈例外 A 均生效，via 主页正常；
+**探针仍拿不到 `probe-report.json`（V6 FAIL）**，`X1/X2/N03–N09` 本轮无新数据。
 
-## 0.1 2026-11-29→30 本轮成果
+## 0.1 2026-11-30 傍晚本轮结果（B′ 验证）
+
+| 判据 | 结果 | 证据 |
+| --- | --- | --- |
+| V1 `lib_filter_test` | ✅ | `module-test` success |
+| **V2 探针不再崩** | ❌ **仍崩** | `SIGSEGV` @ `patch_library_got+0x58c`（`patch_thread_main` 线程内） |
+| V3 `patch async done` | ⚠️ 部分 | 有 `thread started` + `pass #1 req=2 done`；`#2` 即崩溃那趟 |
+| V4 `applied=2 slots=17` | ✅ | `hook stats`（`rules=22`） |
+| V5 加载页面 | ⚠️ via 主页正常；`X2`（bing）未跑到 | breadcrumb 到 `cb onActivityResumed` |
+| V6 探针跑完 | ❌ | 无 `probe-report.json`，只有 `probe-early.json` |
+| 图形栈例外 A | ✅ | `load monitor skip graphics: libEGL_adreno / libGLESv1_CM / libGLESv2` |
+| 计数观测缺口 | ⚠️ | `patch_req=0 patch_pass=0`，但 `hook-syms.log` 已写 `pass #1 req=2 done` —— 计数器与 pass 不同步 |
+
+> 下一步建议（三选一，详见记录 §五）：**A** `d_ptr` 归一化 + 越界跳过（~15 行，推荐先做）；
+> **B** 不遍历、只 patch 刚加载的库；**C** `debug.nextvm.loadMonitor=0` 先止血取 `X1/X2/N03–N09` 数据。
+
+## 0.2 2026-11-29→30 上一轮成果（保留）
+
 
 | 项 | 结果 | 证据 |
 | --- | --- | --- |
@@ -34,12 +52,13 @@
 | --- | --- |
 | 容器代码 | **`32088b3`**（加载监视异步化 B′ + 图形栈例外 A） |
 | 探针 | **`edf2dbe`**，静态 **106 项**（含 `X2`、`H7`） |
-| 设备包 | `1.0.0-2b83618`（旧）；`32088b3` 产物 CI 在跑 |
-| 探针可跑性 | ❌ **仍会崩**（旧产物）；新产物（异步化）待验证 |
-| via | ✅ 主页 + bing 均正常 |
+| 设备包 | **`1.0.0-edf2dbe`**（= 容器 `32088b3` 代码，versionCode 170；2026-11-30 16:50 覆盖安装） |
+| 探针可跑性 | ❌ **仍崩**（B′ 之后崩在 `patch_library_got`，非 `nCreateProxy`） |
+| via | ✅ 主页正常（`X2` 打开 bing 待探针可跑后复验） |
 
-> 口径：`versionName` / asset 名**带容器 commit**（2026-11-29 起）；
-> 容器代码看 `git -C _ref/ShitJumpingVM log -1`。
+> 口径（**2026-11-30 更正**）：**asset 名**取容器仓库 HEAD（`container-<branch>-<容器sha>.apk`）；
+> **APK 内 `versionName` 仍取主仓库 `GITHUB_SHA`**（本轮 `1.0.0-edf2dbe`）—— 两者不一致是正常现象，
+> 不要用 `versionName` 反推容器 sha。容器代码看 `git -C _ref/ShitJumpingVM log -1`。
 
 ---
 
@@ -70,7 +89,7 @@
 
 | # | 问题 | 现状 / 下一步 |
 | --- | --- | --- |
-| **0（最优先）** | **验加载监视异步化的产物（`32088b3`）** | 判据：探针**不再崩**、`hook stats` 的 `patch_req/patch_pass` 增长、`hook-syms.log` 有 `patch async pass #N`、`X1/X2/N03-N09` 有结果。见 `docs/输出/变更/20261129-加载监视异步化与探针时机.md` §六 |
+| **0（最优先）** | **B′ 产物已验（2026-11-30）：V2/V6 仍 FAIL** | 崩点已从 `dlopen` 返回路径移到 `patch_thread_main → patch_library_got+0x58c`（`d_ptr=0x9d98` 被当指针）。下一步按记录 §五 选 A（`d_ptr` 归一化 + 越界跳过）/ B（只 patch 刚加载的库）/ C（`loadMonitor=0` 止血取数据）。见 `docs/输出/记录/记录-20261130-加载监视异步化真机验证.md` |
 | **1** | **B4-4 剩余 f′/g/g′/h** | a–f 已完成（VAM 1 633 行）。下一步 **B4-4f′**：`attachBaseContext` 编排 + `disableCheckJniForGuest`（叶子已搬成 object → 零注入）。见 `docs/计划/计划-重构阶段任务总表.md` R1 |
 | **2** | **native 重构第一轮（N1a）** | ✅ **已落地**：`core/path_spoof.{h,cpp}` + 33 条 golden 向量 + host 测试。下一步 **N1b**（`proc_spoof` 拆"读 + 转"） |
 | 3 | L2 两实例共用 slot | 属多实例缺口（M4）；用户已同意顺序但**暂缓**，见 `计划-多实例支持缺口清单.md` |
@@ -111,8 +130,8 @@
 | 测试设备 | `10AFA8169Z0039G`（vivo V2463A / Android 15 / arm64-v8a） |
 | 设备时钟 | 比 PC 快约 2 分钟；日志按**设备时间**切片 |
 | **干净安装后的日志** | logcat 拿不到该 uid 的 I 级日志 → 判定只读 `run-as` 下的文件 |
-| 容器 | `1.0.0-<7位sha>`；设备当前 `1.0.0-4f0e9d7` |
-| 探针 | 静态 100 项；运行时 106 条（7 个重复 id）；探针包 `2e7e675` |
+| 容器 | `1.0.0-<主仓库7位sha>`（与 asset 名的容器 sha 不同，见 §0 口径）；设备当前 `1.0.0-edf2dbe` |
+| 探针 | 静态 **106 项**；运行时条数以报告为准（本轮探针未跑完，无法核对重复 id 数）；探针包 `edf2dbe` |
 | appops | 干净安装清 `MANAGE_EXTERNAL_STORAGE` → 装后必须重授（脚本已做） |
 | 签名 | 固定 keystore（`apksigner` SHA-256 校验） |
 | 工具链 | Gradle 8.9 / NDK 27.1.12297006 / CMake 3.22.1 |
@@ -144,7 +163,9 @@ node tools/release/gh-api.mjs --dispatch module-test.yml main ref="baseline-v150
 | **hook 摸底 / 能力边界 / 功能使用频次** | **`docs/现状/现状-hook摸底与能力边界.md`**（9 类 hook、IO 八条缺陷、L3 欺骗代价、"一层全骗"只有 seccomp 可行、真机频次与未使用清单） |
 | **下一步路线（可运行优先 + 欺骗可选）** | **`docs/计划/计划-可运行优先与C-dual.md`**（C-dual 真路径、`EnvSampler` 采样层、L0–L3 欺骗分级、MT 文件管理为第一验收） |
 | **接下来做什么** | `docs/计划/README.md`；**新增** `计划-重构阶段任务总表.md`（R1–R4 + DoD）、`计划-native-N1a-path-spoof.md`、`计划-多实例支持缺口清单.md`；旧有 `计划-B4-4剩余批次边界.md`、`计划-启动链已知缺陷（重构后修复）.md` |
-| **做过什么/证据** | `docs/输出/变更/20261127-process-slots-会话复用与UI解绑.md`、`docs/输出/记录/记录-诊断通道与零代码调试手段.md`、`docs/输出/探针-检测项清单.md` |
+| **做过什么/证据** | `docs/输出/变更/20261127-process-slots-会话复用与UI解绑.md`、`docs/输出/记录/记录-诊断通道与零代码调试手段.md`、`docs/输出/探针-检测项清单.md`、**`docs/输出/记录/记录-20261130-加载监视异步化真机验证.md`（最新一次真机判据 + crash 符号定位方法）** |
+| **单轮改完怎么测（等待时间表 / 五阶段）** | **`docs/输出/操作/操作-单轮开发测试流程.md`**（容器固定 10s、guest 只轮询 golden、判定只读文件） |
+| **崩溃偏移 → 函数名怎么查** | `tools/tmp/locate-crash.py`（从 APK 解 `.so` 解析 ELF 函数符号表；`python tools/tmp/locate-crash.py dist/c.apk 480ac`） |
 | 哪些结论是错的 | `docs/archive/错误结论-2026-11/README.md` |
 
 ---

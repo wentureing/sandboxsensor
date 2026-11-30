@@ -9,8 +9,16 @@ tools/
 ├── probe/      探针报告的后处理（不碰设备）
 ├── release/    GitHub Release / Actions
 ├── git/        推送
-└── misc/       一次性工具
+├── lint/       毫秒级本地静态检查（kotlin-lint / check-imports / check-hook-tables / check-diag-channels …）
+├── gen/        生成物（gen-diag-channels 等；改 TSV 后必须重生成）
+├── analyze/    对 APK/dex/日志的分析脚本（python，一次性居多）
+├── audit/      dex/重复片段审计（python）
+├── misc/       一次性工具（下载、格式转换）
+└── tmp/        临时脚本与浅克隆副本（**已 .gitignore，不入库**）
 ```
+
+> 2026-11-30 校对：实际子目录是上面 10 个；早期版本这里只列了 5 个，
+> 导致 `lint/`、`gen/` 的脚本被误认为"不存在"。新增脚本请同时更新本节与下方分组表。
 
 ---
 
@@ -81,7 +89,7 @@ node tools\release\gh-api.mjs --dispatch container-build.yml main ref=ec12b31
 node tools\release\gh-clean-release.mjs --keep container-xxx.apk --keep probe-yyy.apk --apply
 ```
 
-**代理**：默认 `127.0.0.1:7897`（Clash），可用 `GH_PROXY_HOST` / `GH_PROXY_PORT` 覆盖。
+**代理**：默认 `127.0.0.1:12450`（Clash 混合口，**7897 已废弃**），可用 `GH_PROXY_HOST` / `GH_PROXY_PORT` 覆盖。
 **注意**：代理不稳时会返回 `HTTP 0`，重试 2–4 次即可。
 
 ---

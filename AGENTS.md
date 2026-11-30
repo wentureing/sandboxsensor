@@ -51,7 +51,11 @@ git remote set-url origin https://github.com/wentureing/sandboxsensor.git
 
 1. `ssh -T git@github.com`（8s 超时）→ 通就**用方法 1**
 2. 不通 → `.\tools/git/push-https.ps1` → 通就**用方法 2**
-3. 两者都不通 → 先修网络（本机代理 `127.0.0.1:12450`），再回到 1
+3. 两者都不通 → 先修网络（本机代理 **`127.0.0.1:12450`**），再回到 1
+
+> **代理端口唯一口径：12450**（2026-11-30 用户要求）。`7897` **已彻底废弃**，任何脚本/文档
+> 里出现 `7897` 一律视为过时；`gh-api.mjs` / `gh-clean-release.mjs` / `fetch-aosp.mjs`
+> 默认值均为 12450，可用 `GH_PROXY_HOST` / `GH_PROXY_PORT` 覆盖。
 
 ## 接管控制时的硬约束
 
@@ -142,13 +146,14 @@ git remote set-url origin https://github.com/wentureing/sandboxsensor.git
 ```
 docs/
 ├── README.md     总索引 + 写作约定
+├── 主题/         **日常首选**：9 篇主题册（每个主题的「现行结论」入口，新结论要回写这里）
 ├── 计划/         要做什么、什么顺序
 ├── 架构/         怎么运作（机制/边界/坑）
 ├── 设计/         为什么这么选（选型/路线取舍/规范）
 ├── 现状/         现在什么生效、什么没生效（事实快照）
 ├── 输出/         做过什么（记录/变更/调研/调试手册/操作）
 ├── 代码镜像/     **镜像代码目录结构，一文件一文档**（规则 7）
-├── archive/      **错误结论归档**
+├── archive/      **错误结论归档**（含 `已并入主题册-2026-11/`、`已完成计划-2026-11/`）
 └── diagrams/
 ```
 
@@ -841,7 +846,7 @@ node tools/lint/kotlin-lint.mjs <改动目录>                     # 括号/KDoc
 | 1 | 不新增堆分配 / 锁 / 热路径日志 / 异常 | 热路径是每次 I/O；微基准增幅必须 **< 5%** |
 | 2 | 不改 JNI 名/签名、`.so` 名、`NS_*` 语义 | Kotlin `external fun` 契约冻结 |
 | 3 | 新 `.cpp` 必须进 `CMakeLists.txt` | 漏登记 = `undefined symbol`（已踩） |
-| 4 | 每批对照基线：`skipped_self=1`、`skipped_system=3` **不许变**；`libs/patched` 只记量级 | 过滤规则回归 |
+| 4 | 每批对照基线：**同一 guest、同一阶段**取值后不许变（2026-11-30 实测：探针 guest = `skipped_self=2`、`skipped_system=5`；早期文档里的 `1/3` 已过时）；`libs/patched` 只记量级 | 过滤规则回归 |
 | 5 | 测试走 host g++ + golden 向量（`cpp-core-test`） | **不引** instrumentation / 桌面 JVM 加载 `.so` |
 
 ### 提交前
@@ -881,73 +886,51 @@ node tools/lint/check-jni-contract.mjs   # Kotlin external ↔ C++ 导出（24�
 ### 探针新增项流程
 
 1. `native_probe.cpp` / `ProbeRunner` 加 `add(...)` / `put(...)`；
-2. `node tools/lint/check-probe-ids.mjs --write`（项集合 golden，当前 **100 项**）；
+2. `node tools/lint/check-probe-ids.mjs --write`（项集合 golden，当前 **106 项**）；
 3. 更新 `docs/输出/探针-检测项清单.md`；
 4. **一次** `probe-build.yml` dispatch。
 
 ---
 
-## 交接要点（**2026-11-30 凌晨，加载监视异步化 + X2 打通后**）
+## 交接要点（**2026-11-30 傍晚，B′ 真机验证后**）
 
-> 上一版（2026-11-27，process slot + B4-4f）保留在下方 §"历史交接"，仅供追溯。
+> 历史快照（2026-11-27 process slot / 2026-11-30 凌晨 B′ 落地）已归档：
+> `docs/输出/记录/记录-交接-20261127.md`、`docs/输出/记录/记录-20261130-加载监视异步化真机验证.md`。
+> **本节只写"现在该知道什么"。**
 
-1. **版本**：容器代码 **`32088b3`**（加载监视异步化 B′ + 图形栈例外 A）；探针 **`edf2dbe`**（106 项，含 `X2`）；
-   主仓库文档到 **`edf2dbe`**。设备上一次装的是 `1.0.0-2b83618`（旧），新产物 CI 在跑。
-2. **本轮最重要成果**：**`X2.open_url_in_via` 打通** —— 探针让容器内 via 打开 `https://www.bing.com`，
-   截图确认页面完整渲染（标题「搜索 - Microsoft 必应」、中文/图片/布局全对）。
-   证据：`docs/输出/记录/记录-20261129-X2跨应用传参打通.md`
-3. **加载监视（M1/M2）确认生效**：`applied=2 slots=17`，`hook-syms.log` 里
-   `libart.so/android_dlopen_ext` + `libdl.so/__loader_android_dlopen_ext` 各 1 行。
-   **但这四个 bug 都修完才通**（详见 `docs/输出/调研/评估-双份常量表的同类缺陷排查.md`）：
-   ① `classify_lib` 库级 skip 短路 ② 重定位表判空未算 `rela_dyn`
-   ③ `install_hooks_callback` 硬编码跳过 `libart.so` ④ hook 表缺 `__loader_android_dlopen_ext`。
-4. **已知的崩溃根因（已修，待验证）**：探针 `nCreateProxy` 卡死崩溃是三层原因 ——
-   ① `UiProbe` 在 `onCreate` show `PopupWindow` → 触发 `enableHardwareAcceleration`（D5）
-   ② **加载监视 hook 在 EGL/GLES 的 `dlopen` 返回路径上做全量 patch（8000 库 + 17 次 mprotect + 持锁）**
-   ③ 本质是把重活放进 `dlopen` 返回点。
-   **修法**：hook 内只 `request_patch_pass()`（dirty + notify），遍历移到 `patch_thread_main` 专用线程；
-   图形栈加载不触发；`UiProbe` 移到 `onWindowFocusChanged`。
-   证据：`docs/输出/调研/调查-探针nCreateProxy崩溃的根本原因.md`、`docs/设计/设计补-只patch刚加载的库与全量入口.md`
+1. **版本**：容器代码 **`32088b3`**（B′ 异步化 + 图形栈例外 A）；探针 **`edf2dbe`**（106 项，含 `X2`）。
+   设备已装 **`1.0.0-edf2dbe`**（= 容器 `32088b3` 代码，versionCode 170）。
+   **版本号口径**：asset 名取**容器仓库 HEAD**；APK 内 `versionName` 仍取**主仓库 `GITHUB_SHA`** ——
+   两者不一致是正常的，**不要用 `versionName` 反推容器 sha**。
+2. **最新真机结论（B′ 验证完）**：`applied=2 slots=17` 与图形栈例外 A 生效，
+   **但探针仍崩** —— 崩点从 `dlopen` 返回路径移到 `patch_thread_main → patch_newly_loaded_libraries →
+   install_hooks_callback → patch_library_got+0x58c`（`d_ptr=0x9d98` 被当绝对地址解引用）。
+   **探针仍拿不到 `probe-report.json`**（`X1/X2/N03–N09` 无新数据）。via 主页正常。
+   （`X2` 曾于 2026-11-29 打通——via 在容器内打开 bing 并完整渲染，证据
+   `docs/输出/记录/记录-20261129-X2跨应用传参打通.md`；本轮因探针崩未能复验。）
+   证据与三个候选修法：`docs/输出/记录/记录-20261130-加载监视异步化真机验证.md`
+3. **崩点定位方法（下次直接复用）**：从 APK 解 `.so` 解析 ELF 函数符号表 —
+   `python tools/tmp/locate-crash.py dist/c-32088b3.apk 480ac`（本机无 NDK/llvm-objdump 也能定位到函数+函数内偏移）。
+4. **加载监视（M1/M2）四个前提 bug 已修**（缺一个就 `applied=0`）：
+   ① `classify_lib` 库级 skip 短路 ② 重定位表判空未算 `rela_dyn` ③ `install_hooks_callback` 硬编码跳过 `libart.so`
+   ④ hook 表缺 `__loader_android_dlopen_ext`。详见 `docs/输出/调研/评估-双份常量表的同类缺陷排查.md`。
 5. **A/B 开关（可用）**：`debug.nextvm.loadMonitor=0` → 完全不 patch 加载入口
    （实测 `applied` 0↔2、`hook-syms.log` 有↔无、崩次数 1↔6）。
-   **注意坑**：`g_load_monitor` 必须初始 `false`（首趟 `nativeInit` 早于 `setupLibAllow`，
-   初始 `true` 会让槽在配置下发前就打上、之后关开关撤不回）。
-6. **新的可观测字段**：`hook stats` 末尾 `patch_req=<hook触发次数> patch_pass=<线程执行次数>`；
-   `hook-syms.log` 有 `patch async pass #N req=M done`（每 20 次一行）与 `load monitor skip graphics: <file>`。
-7. **CI 产物命名（2026-11-29 起）**：`container-<branch>-<container-sha>.apk`，**sha 取容器仓库 HEAD**
-   （不是主仓库 `GITHUB_SHA` —— 之前 `#167` 名叫 `eb311ee` 而代码是 `9f484c2`，已修）。
-   探针：`probe-<branch>-<sha>-<abi>.apk`。
-8. **新增 CI 守卫**：`check-hook-tables.mjs`（在 `cpp-core-test` 里，紧跟 deleted-suffix 检查）——
-   断言 `kLoadMonitorRules` 的符号都在 `g_hook_entries` 里、`SYM_ALLOW` 同理、Kotlin `LOAD_MONITOR`
-   与 C++ 规则表完全一致。**缺陷 #18 就是它要拦的**（详见 `STATUS.md` §2.1）。
-9. **改容器后本地必过**（毫秒级）：
-   `kotlin-lint` / `check-imports`（跨模块）/ `check-diag-channels` / `check-probe-ids` /
-   **`check-hook-tables --repo _ref/ShitJumpingVM`** / **`check-jni-contract`** / `paren-check`（C++ 括号）。
-10. **本会话的两条硬规则（因两次 CI 失败而写）**：见
-    `docs/输出/操作/操作-本会话工具偏好与脚本改码禁令.md` ——
-    ① 改代码必须 `read` → `edit` 并**回读整个函数**；② **禁止用脚本做源码字符串替换**。
-11. **下一轮第一件事**：验新产物的 V1–V6（见 `docs/输出/变更/20261129-加载监视异步化与探针时机.md` §六），
-    重点是 **探针是否不再崩**、`patch_req/patch_pass` 是否增长、`X1/X2/N03-N09` 是否有结果。
-
----
-
-## 历史交接（2026-11-27 深夜，process slot + B4-4f + native 插桩后）
-
-1. **版本**：设备包 `1.0.0-4f0e9d7`；容器代码 `6324660`（含 process slot Step0–3、B4-4f、native 插桩 + 运行期采样）；
-   探针已加 `N16.libc_maps`（100 项），产物待验证。
-2. **一条命令冒烟**：
-   ```powershell
-   node tools/release/gh-api.mjs --asset container-shitjumpingvm-4f0e9d7.apk dist\c.apk
-   .\tools\device\clean-install-and-test.ps1 -Apk dist\c.apk
-   ```
-   判据：`SELF_CHECK ok=8 fail=0` / 探针 `100 项 fail=2(J26,J27)` / via `bind complete` + `onActivityResumed`；
-   另抓 `run-as … grep 'Dbg/native' files/debug-trace.log` → 应有 bind/+5s/+20s 三行。
-3. **等待与判定**：容器 10s；guest 只看 golden 要素；**判定只读文件**（不用 logcat）。
-4. **改容器后本地必过**（毫秒级）：
-   `kotlin-lint` / `check-imports`（跨模块）/ `check-duplicate-imports` / `check-diag-channels` /
-   `check-probe-ids` / **`check-jni-contract`（改 native 时）** / `gen-*--check`。
-5. **主线**：B4-4 已完成 **a–f**（VAM **1 633 行**）；下一步 **B4-4f′**（attach 编排 + CheckJNI）或
-   **native N1a**（`path_spoof`，计划已就绪）。总表见 `docs/计划/计划-重构阶段任务总表.md`（R1–R4 + DoD）。
-6. **已知缺陷**：L1 已修（`stopApp` 归还 stub）；L2/L11 已登记；L3–L6 待修（行为变更，逐条走变更流程）；
-   多实例 M1–M8 **暂缓**（用户已同意顺序）。
-7. **触发编译仍是一次一个、手动 dispatch**；`push` 不触发编译（改 workflow / 文档可以随便 push）。
+   **坑**：`g_load_monitor` 必须初始 `false`（首趟 `nativeInit` 早于 `setupLibAllow`）。
+6. **可观测字段**：`hook stats` 末尾 `patch_req=` / `patch_pass=`；`hook-syms.log` 有
+   `patch async thread started`、`patch async pass #N req=M done`、`load monitor skip graphics: <file>`。
+   ⚠️ **已知观测缺口**：本轮 `hook-syms.log` 已写 `pass #1 req=2 done`，而 `hook stats` 仍是
+   `patch_req=0 patch_pass=0` —— 计数器与 pass 不同步，判读时不要只看计数器。
+7. **CI 产物命名（2026-11-29 起）**：`container-<branch>-<容器sha>.apk`（sha 取容器仓库 HEAD，
+   不要用主仓库 `GITHUB_SHA` —— 曾出现 `#167` 名叫 `eb311ee` 而代码是 `9f484c2`）；
+   探针 `probe-<branch>-<sha>-<abi>.apk`。
+8. **CI 守卫**：`check-hook-tables.mjs`（`cpp-core-test` 内）断言 `kLoadMonitorRules` 的符号都在
+   `g_hook_entries`、`SYM_ALLOW` 同理、Kotlin `LOAD_MONITOR` 与 C++ 规则表一致。**缺陷 #18 就是它要拦的**（`STATUS.md` §2.1）。
+9. **改容器后本地必过**（毫秒级）：`kotlin-lint` / `check-imports`（跨模块）/ `check-diag-channels` /
+   `check-probe-ids` / `check-hook-tables --repo _ref/ShitJumpingVM` / `check-jni-contract` / `paren-check`（C++ 括号）。
+10. **两条硬规则（因两次 CI 失败而写）**：见 `docs/输出/操作/操作-本会话工具偏好与脚本改码禁令.md` ——
+    ① 改代码必须 `read` → `edit` 并**回读整个函数**；② **禁止用脚本源码字符串替换**。
+11. **代理端口唯一口径：`127.0.0.1:12450`**（2026-11-30 用户要求）；`7897` **已废弃**，
+    `gh-api.mjs` / `gh-clean-release.mjs` / `fetch-aosp.mjs` 默认值均已改为 12450。
+12. **下一轮第一件事**：按记录 §五 选 A（`d_ptr` 归一化 + 越界跳过，推荐）/ B（只 patch 刚加载的库）/
+    C（`loadMonitor=0` 止血先取 `X1/X2/N03–N09` 数据），改完按 `docs/输出/操作/操作-单轮开发测试流程.md` 复验。
