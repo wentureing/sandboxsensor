@@ -32,6 +32,9 @@ public final class UiProbe {
 
     private static JSONArray entries;
 
+    /** `run()` 已跑完（onWindowFocusChanged 在主线程，ProbeRunner 在后台线程，需要等待）。 */
+    private static volatile boolean done = false;
+
     private UiProbe() {
     }
 
@@ -105,6 +108,12 @@ public final class UiProbe {
         }
 
         entries = out;
+        done = true;
+    }
+
+    /** `run()` 是否已执行完（ProbeActivity 改到 onWindowFocusChanged 后，ProbeRunner 要等它）。 */
+    public static boolean isDone() {
+        return done;
     }
 
     /** ProbeRunner 取结果（取完即清，避免重复合并）。 */

@@ -19,18 +19,20 @@ import org.json.JSONObject;
  */
 public class ProbeActivity extends Activity {
 
+    /** UiProbe 只跑一次（onWindowFocusChanged 可能多次回调）。 */
+    private volatile boolean uiProbeDone = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Report.mark("Activity.onCreate");
 
-        // UI 层探针（uiprobe 大类）：PopupWindow / 子窗口必须在 UI 线程、Activity 存活时测。
-        // 结果暂存在 UiProbe，由 ProbeRunner 合并进报告。
-        try {
-            UiProbe.run(this);
-        } catch (Throwable t) {
-            Log.w("PROBE", "UiProbe failed: " + t);
-        }
+        // UI 层探针（uiprobe 大类）**不在 onCreate 跑**：
+        // PopupWindow.showAtLocation 会触发 enableHardwareAcceleration → nCreateProxy，
+        // 而 onCreate 时 decor 尚未 attach，实测在容器里会让 main 线程卡死在
+        // HardwareRenderer.nCreateProxy（native 崩溃，Java try-catch 抓不到）。
+        // 改到 onWindowFocusChanged（窗口已 attach），见
+        // docs/输出/调研/调查-探针nCreateProxy崩溃的根本原因.md
 
         new Thread(() -> {
             JSONObject payload;
@@ -50,5 +52,19 @@ public class ProbeActivity extends Activity {
                 }
             });
         }, "probe-runner").start();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus || uiProbeDone) {
+            return;
+        }
+        uiProbeDone = true;
+        try {
+            UiProbe.run(this);
+        } catch (Throwable t) {
+            Log.w("PROBE", "UiProbe failed: " + t);
+        }
     }
 }

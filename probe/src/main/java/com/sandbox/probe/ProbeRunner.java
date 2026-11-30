@@ -898,6 +898,15 @@ public final class ProbeRunner {
      * 必须在 ProbeActivity 里先跑过 UiProbe.run()，否则这些项会记 skipped。
      */
     private void probeUiEntries() {
+        // UiProbe 已改到 onWindowFocusChanged（主线程）执行；这里最多等 3s 让它跑完。
+        for (int i = 0; i < 60 && !UiProbe.isDone(); i++) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         JSONArray ui = null;
         try {
             ui = UiProbe.takeEntries();
