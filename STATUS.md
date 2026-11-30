@@ -1,6 +1,6 @@
 # 项目状态（STATUS）
 
-> 最后更新：**2026-11-27 晚**（容器 `6324660` / 设备包 `1.0.0-4f0e9d7` 未动；探针换 `2e7e675`；8 份 golden 重采）
+> 最后更新：**2026-11-30 凌晨**（容器代码 `32088b3`；探针 `edf2dbe`；主仓库文档 `edf2dbe`）
 > 本文件只回答「当前状态」。文档怎么找见 `docs/README.md`；
 > **历史事实/边界**见 `docs/输出/记录/记录-STATUS20261125-归档.md`；
 > **被推翻的结论**见 `docs/archive/错误结论-2026-11/`（引用任何结论前先对照一遍）。
@@ -9,35 +9,37 @@
 
 ## 0. 一句话现状
 
-容器可跑 via 与探针；**process slot 的观测 / 会话复用 / 按 task 清理已落地并真机验证**；
-启动链拆到 **1 633 行**（原 4 589），有 **8 份 golden × C1–C12** 兜底；
-**native 已建立"关键过程插桩 + 基线"**（干净安装实测：`libs=415 patched=411 skipped_self=1 skipped_system=3`）；
-**WebView `file://` MIME 仍未解决**（独立立项）。
+**`X2` 打通：探针让容器内 via 打开 `https://www.bing.com`，页面完整渲染**（跨应用 + 传参 + 隐式 intent 三合一）。
+加载监视（M1/M2）确认生效（`applied=2 slots=17`）。
+**探针仍会在 `nCreateProxy` 崩** —— 根因已定位为「加载监视 hook 在 EGL/GLES 的 `dlopen` 返回路径上做全量 patch」，
+已改为**异步（B′）**并修掉 `UiProbe` 时机，**新产物待验证**。
 
-## 0.1 2026-11-27 本轮成果
+## 0.1 2026-11-29→30 本轮成果
 
 | 项 | 结果 | 证据 |
 | --- | --- | --- |
-| **process slot 会话复用 + 清理**（Step 0a–3） | 点 guest 复用原进程（pid 不变）；STOP 归还 stub（池可循环）；STALE 自动回收；按 **task** 逐个关闭（不杀进程）；`launchApp(forceNewSession)` 开新窗口 | `docs/输出/变更/20261127-process-slots-会话复用与UI解绑.md` |
-| 设置页 / 列表 | 计数 = 真实占用 slot 数（含 ORPHAN）；列表按 slot 一行、可展开 task；`Bring to front` 成败落 `checks.log` | 同上 §3.3 |
-| 两个真 bug 修复 | ① `candidatesFor` 未过滤已占用 stub → "New instance" 永远拿 `Standard00`、折叠回同一 task；② 进程名改写误伤主进程 | `c0394e8` / `4b01d3d` |
-| **B4-4f 拆分** | `GuestLoadedApkPathInjection` + `PackerAttachFixes` 搬出；VAM 1 795 → **1 633 行**；2/3 函数等价 ✓、1 个判据抽取已登记 | `c91155e`、两份镜像文档 |
-| **native 插桩 + 基线** | GOT patch / 延迟 patch / `/proc` spoof 计数 + 第 24 个 JNI 导出 `nativeGetHookStats`；三阶段采样（bind/+5s/+20s） | `docs/现状/现状-native-关键过程基线.md` |
-| 探针 N16 | `libc open/read /proc/self/maps`（与 N10 的 `fopen` 对照，覆盖 native spoof 计数）；项集合 golden → **100 项** | `2e7e675`、`docs/输出/探针-检测项清单.md` |
-| CI 工具 | `compile-app` job（只编 `:app`+`:feature:*`）；`check-imports` 第 3 类（import 路径错）+ 跨模块；`check-jni-contract`（24 external ↔ C++ 导出） | `.github/workflows/module-test.yml`、`tools/lint/` |
-| 文档 | 进程名/包名身份模型、slot/租约术语、native 技术路线、重构阶段总表、多实例缺口、native N1a 计划、诊断通道记录 | 见 §4 |
-| **接手后现场更新**（2026-11-27 晚） | 只换探针 guest（`2e7e675`，不动容器 `4f0e9d7`）→ `N16` 验证通过；8 份 breadcrumb golden 按契约文档重采入库 | `docs/输出/变更/20261127-golden重采与探针2e7e675.md` |
+| **X2 跨应用传参打通** | 探针 → 容器内 via 打开 bing，截图确认标题「搜索 - Microsoft 必应」、中文/图片/布局全对 | `docs/输出/记录/记录-20261129-X2跨应用传参打通.md` |
+| **加载监视 M1/M2 生效** | `applied=2 slots=17`；`hook-syms.log` 有 `libart.so/android_dlopen_ext` + `libdl.so/__loader_android_dlopen_ext` | 同上 |
+| **4 个使 M1/M2 失效的 bug** | ①`classify_lib` 库级 skip 短路 ②重定位表判空未算 `rela_dyn` ③`install_hooks_callback` 硬编码跳过 `libart.so` ④hook 表缺 `__loader_android_dlopen_ext` | `docs/输出/调研/评估-双份常量表的同类缺陷排查.md` |
+| **探针崩溃根因（三层）** | ①`UiProbe` 在 `onCreate` show `PopupWindow`→`enableHardwareAcceleration` ②hook 在 EGL/GLES `dlopen` 返回路径全量 patch ③本质是把重活放进 `dlopen` 返回点 | `docs/输出/调研/调查-探针nCreateProxy崩溃的根本原因.md` |
+| **修法（待验证）** | 加载监视**异步化 B′**（hook 内只 dirty+notify，遍历移到 `patch_thread_main`）+ 图形栈加载不触发 + `UiProbe` 移到 `onWindowFocusChanged` | `docs/输出/变更/20261129-加载监视异步化与探针时机.md` |
+| **A/B 开关** | `debug.nextvm.loadMonitor=0` → `applied` 0↔2、`hook-syms.log` 有↔无、崩次数 1↔6 | 同上 |
+| **诊断增强** | `hook-syms.log`（符号级清单 + `jmprel=/rela_dyn=` + `load monitor hit/allow/skip`）；`hook stats` 增 `rules=`/`diag_no_xlat=`/`patch_req=`/`patch_pass=` | 同上 |
+| **CI 守卫** | `check-hook-tables.mjs`（规则表 ↔ hook 表 ↔ Kotlin 常量三方一致性） | `.github/workflows/module-test.yml` |
+| **CI 产物命名** | `container-<branch>-<container-sha>.apk`（sha 取容器仓库 HEAD） | 同上 |
+| **层级档位** | `bare/isolate/content/full` + `TIER_SET/LIST`；`mark.via=content` 与旧模板等价 | `docs/设计/设计-白名单分级与hook生效矩阵.md` |
+| **缺陷登记** | #18（规则表 ↔ hook 表缺校验）已登记，CI 守卫已补 | 本文件 §2.1 |
 
 | 项 | 状态 |
 | --- | --- |
-| `VirtualApplicationManager` | **1 633 行**（原 4 589，−64%） |
-| `native-hook.cpp` | **7886 行**（N1a 搬出 117 行；29 个 `JNIEXPORT` = 24 契约 + 5 旧符号） |
-| 测试 | `core:virtualization` 原 119 条 + 本轮 **S14–S19 / L8–L9 / R1–R8 / U1–U5 / P1–P9 / I1 / R4**（以 CI 报告为准） |
-| 探针 | 静态 **100 项**（`check-probe-ids`）；运行时报告 **106 条**（含 7 个重复 id，见 §2 #11）；`suite=round` fail=`P25,P26`（取样时机，见 §2 #12） |
-| 设备包 | `1.0.0-4f0e9d7`（`clean-install-and-test.ps1` 通过） |
+| 容器代码 | **`32088b3`**（加载监视异步化 B′ + 图形栈例外 A） |
+| 探针 | **`edf2dbe`**，静态 **106 项**（含 `X2`、`H7`） |
+| 设备包 | `1.0.0-2b83618`（旧）；`32088b3` 产物 CI 在跑 |
+| 探针可跑性 | ❌ **仍会崩**（旧产物）；新产物（异步化）待验证 |
+| via | ✅ 主页 + bing 均正常 |
 
-> 口径：`versionName` / asset 名用**主仓库** `GITHUB_SHA`，**不代表容器代码版本**；
-> 容器代码看 `git -C _ref/ShitJumpingVM log -1`（当前 `6324660`）。
+> 口径：`versionName` / asset 名**带容器 commit**（2026-11-29 起）；
+> 容器代码看 `git -C _ref/ShitJumpingVM log -1`。
 
 ---
 
@@ -68,8 +70,9 @@
 
 | # | 问题 | 现状 / 下一步 |
 | --- | --- | --- |
+| **0（最优先）** | **验加载监视异步化的产物（`32088b3`）** | 判据：探针**不再崩**、`hook stats` 的 `patch_req/patch_pass` 增长、`hook-syms.log` 有 `patch async pass #N`、`X1/X2/N03-N09` 有结果。见 `docs/输出/变更/20261129-加载监视异步化与探针时机.md` §六 |
 | **1** | **B4-4 剩余 f′/g/g′/h** | a–f 已完成（VAM 1 633 行）。下一步 **B4-4f′**：`attachBaseContext` 编排 + `disableCheckJniForGuest`（叶子已搬成 object → 零注入）。见 `docs/计划/计划-重构阶段任务总表.md` R1 |
-| **2** | **native 重构第一轮（N1a）** | ✅ **已落地**：`core/path_spoof.{h,cpp}`（6 个纯函数、`guest_pkg` 参数化）+ 33 条 golden 向量 + host 测试；`native-hook.cpp` 8003 → **7886 行**。CI 待跑，见 `docs/输出/变更/20261127-N1a-path-spoof.md`。下一步 **N1b**（`proc_spoof` 拆"读 + 转"） |
+| **2** | **native 重构第一轮（N1a）** | ✅ **已落地**：`core/path_spoof.{h,cpp}` + 33 条 golden 向量 + host 测试。下一步 **N1b**（`proc_spoof` 拆"读 + 转"） |
 | 3 | L2 两实例共用 slot | 属多实例缺口（M4）；用户已同意顺序但**暂缓**，见 `计划-多实例支持缺口清单.md` |
 | 4 | L3 legacy 回退崩溃可诊断 | `bin.mt.plus` 崩溃；先补"framework bind FAILED 完整栈 + 明确原因" |
 | 5 | L4/L5/L6 两条路径不一致 | provider 成功率 / `mInitialApplication` / legacy 三段 patch；**行为变更，逐条走变更流程** |

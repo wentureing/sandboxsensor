@@ -887,7 +887,51 @@ node tools/lint/check-jni-contract.mjs   # Kotlin external ↔ C++ 导出（24�
 
 ---
 
-## 交接要点（2026-11-27 深夜，process slot + B4-4f + native 插桩后）
+## 交接要点（**2026-11-30 凌晨，加载监视异步化 + X2 打通后**）
+
+> 上一版（2026-11-27，process slot + B4-4f）保留在下方 §"历史交接"，仅供追溯。
+
+1. **版本**：容器代码 **`32088b3`**（加载监视异步化 B′ + 图形栈例外 A）；探针 **`edf2dbe`**（106 项，含 `X2`）；
+   主仓库文档到 **`edf2dbe`**。设备上一次装的是 `1.0.0-2b83618`（旧），新产物 CI 在跑。
+2. **本轮最重要成果**：**`X2.open_url_in_via` 打通** —— 探针让容器内 via 打开 `https://www.bing.com`，
+   截图确认页面完整渲染（标题「搜索 - Microsoft 必应」、中文/图片/布局全对）。
+   证据：`docs/输出/记录/记录-20261129-X2跨应用传参打通.md`
+3. **加载监视（M1/M2）确认生效**：`applied=2 slots=17`，`hook-syms.log` 里
+   `libart.so/android_dlopen_ext` + `libdl.so/__loader_android_dlopen_ext` 各 1 行。
+   **但这四个 bug 都修完才通**（详见 `docs/输出/调研/评估-双份常量表的同类缺陷排查.md`）：
+   ① `classify_lib` 库级 skip 短路 ② 重定位表判空未算 `rela_dyn`
+   ③ `install_hooks_callback` 硬编码跳过 `libart.so` ④ hook 表缺 `__loader_android_dlopen_ext`。
+4. **已知的崩溃根因（已修，待验证）**：探针 `nCreateProxy` 卡死崩溃是三层原因 ——
+   ① `UiProbe` 在 `onCreate` show `PopupWindow` → 触发 `enableHardwareAcceleration`（D5）
+   ② **加载监视 hook 在 EGL/GLES 的 `dlopen` 返回路径上做全量 patch（8000 库 + 17 次 mprotect + 持锁）**
+   ③ 本质是把重活放进 `dlopen` 返回点。
+   **修法**：hook 内只 `request_patch_pass()`（dirty + notify），遍历移到 `patch_thread_main` 专用线程；
+   图形栈加载不触发；`UiProbe` 移到 `onWindowFocusChanged`。
+   证据：`docs/输出/调研/调查-探针nCreateProxy崩溃的根本原因.md`、`docs/设计/设计补-只patch刚加载的库与全量入口.md`
+5. **A/B 开关（可用）**：`debug.nextvm.loadMonitor=0` → 完全不 patch 加载入口
+   （实测 `applied` 0↔2、`hook-syms.log` 有↔无、崩次数 1↔6）。
+   **注意坑**：`g_load_monitor` 必须初始 `false`（首趟 `nativeInit` 早于 `setupLibAllow`，
+   初始 `true` 会让槽在配置下发前就打上、之后关开关撤不回）。
+6. **新的可观测字段**：`hook stats` 末尾 `patch_req=<hook触发次数> patch_pass=<线程执行次数>`；
+   `hook-syms.log` 有 `patch async pass #N req=M done`（每 20 次一行）与 `load monitor skip graphics: <file>`。
+7. **CI 产物命名（2026-11-29 起）**：`container-<branch>-<container-sha>.apk`，**sha 取容器仓库 HEAD**
+   （不是主仓库 `GITHUB_SHA` —— 之前 `#167` 名叫 `eb311ee` 而代码是 `9f484c2`，已修）。
+   探针：`probe-<branch>-<sha>-<abi>.apk`。
+8. **新增 CI 守卫**：`check-hook-tables.mjs`（在 `cpp-core-test` 里，紧跟 deleted-suffix 检查）——
+   断言 `kLoadMonitorRules` 的符号都在 `g_hook_entries` 里、`SYM_ALLOW` 同理、Kotlin `LOAD_MONITOR`
+   与 C++ 规则表完全一致。**缺陷 #18 就是它要拦的**（详见 `STATUS.md` §2.1）。
+9. **改容器后本地必过**（毫秒级）：
+   `kotlin-lint` / `check-imports`（跨模块）/ `check-diag-channels` / `check-probe-ids` /
+   **`check-hook-tables --repo _ref/ShitJumpingVM`** / **`check-jni-contract`** / `paren-check`（C++ 括号）。
+10. **本会话的两条硬规则（因两次 CI 失败而写）**：见
+    `docs/输出/操作/操作-本会话工具偏好与脚本改码禁令.md` ——
+    ① 改代码必须 `read` → `edit` 并**回读整个函数**；② **禁止用脚本做源码字符串替换**。
+11. **下一轮第一件事**：验新产物的 V1–V6（见 `docs/输出/变更/20261129-加载监视异步化与探针时机.md` §六），
+    重点是 **探针是否不再崩**、`patch_req/patch_pass` 是否增长、`X1/X2/N03-N09` 是否有结果。
+
+---
+
+## 历史交接（2026-11-27 深夜，process slot + B4-4f + native 插桩后）
 
 1. **版本**：设备包 `1.0.0-4f0e9d7`；容器代码 `6324660`（含 process slot Step0–3、B4-4f、native 插桩 + 运行期采样）；
    探针已加 `N16.libc_maps`（100 项），产物待验证。
