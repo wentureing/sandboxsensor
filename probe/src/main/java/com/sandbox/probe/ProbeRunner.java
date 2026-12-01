@@ -1106,9 +1106,12 @@ public final class ProbeRunner {
      */
     private boolean awaitLibprobePatched(long timeoutMs) {
         File syms = new File("/data/user/0/com.nextvm.app/files/hook-syms.log");
+        // hook-syms.log 是容器级累积文件：历史轮次已写过 libprobe 行，
+        // 所以只能认"进入本函数之后新增"的行（否则会被旧行骗过，R2 实测如此）。
+        final long base = syms.length();
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            if (libprobePatched(syms)) {
+            if (libprobePatchedSince(syms, base)) {
                 return true;
             }
             try {
@@ -1118,15 +1121,27 @@ public final class ProbeRunner {
                 return false;
             }
         }
-        return libprobePatched(syms);
+        return libprobePatchedSince(syms, base);
     }
 
-    /** `hook-syms.log` 里是否已出现 libprobe.so 的 `patch syms` 行。 */
-    private static boolean libprobePatched(File f) {
-        for (String l : tailLines(f, 256 * 1024)) {
-            if (l.contains("patch syms") && l.contains("libprobe.so")) {
-                return true;
+    /** `hook-syms.log` 在 offset 之后是否出现了 libprobe.so 的 `patch syms` 行。 */
+    private static boolean libprobePatchedSince(File f, long base) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
+            long len = raf.length();
+            if (len <= base) {
+                return false;
             }
+            int cap = (int) Math.min(len - base, 64 * 1024L);
+            byte[] buf = new byte[cap];
+            raf.seek(len - cap);
+            raf.readFully(buf);
+            for (String l : new String(buf, java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                if (l.contains("patch syms") && l.contains("libprobe.so")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+            // 读失败按"未就绪"处理
         }
         return false;
     }
