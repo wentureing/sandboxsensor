@@ -34,7 +34,7 @@
 | 1 | **三份实现合并为一份**：原 `ns_fix_dyn_ptr`（A 加的）、`rebase_ptr` lambda（原有）、以及 `ns_dyn_ptr_ok` 的窗口校验 | **必要**（消除重复，行为等价） | 三处逻辑逐字对照：`p != 0 && p < base → p + base`；窗口 `p != 0 && p >= base && (p - base) < 256MB` 完全一致 |
 | 2 | **"校验 → 再 rebase" 两次改为"rebase → 校验"一次** | **必要** | 原代码先 `ns_fix_dyn_ptr` 解析、再 `ns_dyn_ptr_ok` 校验、最后 `rebase_ptr` 再 fix 一次（幂等，对已 fix 的 `p>=base` 无影响）。合并后语义相同 |
 | 3 | `base==0` 的处理：core 里 `parse_dynamic` 会把指针全部丢掉（`unrelocated=4`） | **刻意** | native 侧在 `base_addr==0` 时**先** `return false`（保留原 `LOGW`），所以 core 的这条路径在真机上不触发；host 测试固定它不崩 |
-| 4 | 遍历段（`for_each_reloc`）**本批未搬** | **分步**（规则 22） | 它涉及 REL/arm32 分支 + `lib_filter`/`g_hook_entries`/日志，接入风险高于收益；留作 R2-6b，避免"实现了但生产不用"的死代码 |
+| 4 | **遍历段（`for_each_reloc`）在 R2-6b 接入**（原 R2-6 刻意留出） | **分步**（规则 22） | R2-6 先只搬"解析 + 归一化"（崩溃区）；R2-6b 再把 RELA 遍历接入，策略（`only_symbol`/load monitor/白名单/javacore 深挖/hook 表匹配/写槽）留在 native 侧的 `got_want_sym` / `got_on_hit` 回调里 |
 | 5 | 与 AOSP 无对照关系 | — | 本项目实现（Android 17 的 `PT_DYNAMIC` 未重定位现象是我们的实测发现） |
 
 ## 约束与坑
@@ -50,6 +50,7 @@
 
 | 部分 | 状态 |
 | --- | --- |
-| 指针归一化 + 窗口校验 + 动态段解析 | ✅ 已迁（`28b7d44` 之后，R2-6） |
-| 重定位表遍历（`.rela.plt` / `.rela.dyn` + REL 分支） | ⏳ R2-6b |
+| 指针归一化 + 窗口校验 + 动态段解析 | ✅ R2-6（`9945ea1`，真机 `unrelocated=0`） |
+| 重定位表遍历（`.rela.plt` / `.rela.dyn`，RELA） | ✅ **R2-6b**（`for_each_reloc` 接入；G8–G11 覆盖类型筛选 / `got_addr=base+r_offset` / `sym_idx=0` / `want` 过滤） |
+| REL 分支（arm32/x86 的 `.rel.plt`） | ⏳ 仍在 native（arm64 设备上不触发，保持原样） |
 | `patch_got_entry`（mprotect/写/屏障） | ❌ **不迁**（E 类执行层，规则 21） |
