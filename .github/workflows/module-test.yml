@@ -105,6 +105,10 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
             "$CORE/diag_path.cpp" "$TEST/diag_path_test.cpp" \
             -o /tmp/diag_path_test
+          # 有界诊断记录缓冲（header-only，无需额外 TU）：DropNewRing / OverwriteRing
+          g++ -std=c++17 -Wall -Wextra -Werror=return-type -pthread -O1 -I "$CORE" \
+            "$TEST/diag_ring_test.cpp" \
+            -o /tmp/diag_ring_test
 
       - name: Run golden vectors (path / pattern / spoof / lib-filter)
         working-directory: container
@@ -115,6 +119,7 @@ jobs:
           /tmp/path_spoof_test core/hook/src/test/resources/golden/path_spoof_vectors.tsv
           /tmp/lib_filter_test core/hook/src/test/resources/golden/lib_filter_vectors.tsv
           /tmp/diag_path_test core/hook/src/test/resources/golden/diag_path_vectors.tsv
+          /tmp/diag_ring_test
 
       - name: Verify "(deleted)" suffix length (evidence + regression guard)
         working-directory: sensor
