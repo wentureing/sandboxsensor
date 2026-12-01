@@ -1,8 +1,9 @@
 # 项目状态（STATUS）
 
-> 最后更新：**2026-12-01**（容器 `baseline-v150` = `bad01f7`；探针 `edf2dbe`；设备已装 `bad01f7`/versionCode 176；
-> 崩溃已由 A（`d_ptr` 归一化）修好，**105 项 ok=100、零崩溃、X1/X2 双 ok、bing 完整渲染**；
-> 见 `docs/输出/记录/记录-20261201-lm1全绿与X2渲染.md`、`记录-20261201-bad01f7验证与脚本稳健性.md`）
+> 最后更新：**2026-12-01 深夜**（容器 `baseline-v150` = `9945ea1`：A 修崩溃 + `core/diag_ring` 三处迁移 + **R2-6 `core/got_patch`**；
+> 探针 `7f46179`（等待判据 + 假 ok 修复）；设备已装 versionCode **178**；
+> 真机 `lm=1`：**105 项 ok=97 / skipped=7 / fail=1(P28)**、`applied=3 slots=29`、`patch syms applied=12`、**`unrelocated=0`**、零崩溃；
+> 见 `docs/输出/记录/记录-20261201-R2-6真机验证.md`、`记录-20261201-三配置探针与via离线列表反馈.md`）
 > 本文件只回答「当前状态」。文档怎么找见 `docs/README.md`；
 > **历史事实/边界**见 `docs/输出/记录/记录-STATUS20261125-归档.md`；
 > **被推翻的结论**见 `docs/archive/错误结论-2026-11/`（引用任何结论前先对照一遍）。
@@ -49,10 +50,10 @@ JNI 导出与 hook 入口不动。
 
 | 项 | 状态 |
 | --- | --- |
-| 容器代码 | **`bad01f7`**（`baseline-v150`：A 修崩溃 + `core/diag_ring.h` + v148/FsRecord 迁移） |
+| 容器代码 | **`9945ea1`**（`baseline-v150`：A 修崩溃 + `core/diag_ring`（v148/FsRecord/JavaIo）+ **R2-6 `core/got_patch`**） |
 | 探针 | **`edf2dbe`**，静态 **106 项**（含 `X2`、`H7`） |
-| 设备包 | **`container-baseline-v150-bad01f7.apk`**（versionCode 176；`versionName` 取主仓库 sha，正常不一致） |
-| 探针可跑性 | ✅ **105 项全绿、零崩溃**（`lm=1`） |
+| 设备包 | **`container-baseline-v150-9945ea1.apk`**（versionCode **178**；`versionName` 取主仓库 sha，正常不一致） |
+| 探针可跑性 | ✅ **105 项 ok=97 / skipped=7 / fail=1(P28)**（`lm=1`，`unrelocated=0`，零崩溃） |
 | via | ✅ 主页正常；**`X2` 打开 bing 已复验并完整渲染** |
 
 > 口径（**2026-11-30 更正**）：**asset 名**取容器仓库 HEAD（`container-<branch>-<容器sha>.apk`）；
