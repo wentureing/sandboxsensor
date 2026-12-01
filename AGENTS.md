@@ -69,6 +69,11 @@ git remote set-url origin https://github.com/wentureing/sandboxsensor.git
 | `adb shell am force-stop` | ❌ 默认禁止 |
 | `adb shell pm clear` / `adb uninstall` | ❌ 默认禁止 |
 | `adb logcat -c`（清缓冲） | ❌ 默认禁止（丢失证据） |
+| **容器以外的任何应用**（真实 `mark.via`、`com.sandbox.probe` 等宿主侧安装）的**关闭 / 停止 / 卸载** | ❌ **一律由用户自己做，我不代办**（2026-11-30 用户明确） |
+
+> **为什么加最后这条**：本轮用 `probe-104`（无 `X1` 守卫）跑 `suite=all` 时，把**设备上真实安装的 via**
+> 拉到了后台启动。这是我造成的副作用，但"收拾"（`force-stop`）也不能由我代做 —— 用户可能在用那个应用，
+> 我无法判断。**正确做法：报告现象 + 给出一条命令让用户自己执行。**
 
 脚本侧：`auto-test.ps1`、`collect-probe.ps1`、`diag-boot-loop.ps1` 均带**复位守卫**，不带 `-Reset` 会直接返回。
 需要复位时显式传 `-Reset`。
@@ -89,6 +94,43 @@ git remote set-url origin https://github.com/wentureing/sandboxsensor.git
    `logcat --pid=<容器pid>` 完全无输出，而 `files/checks.log` / `files/debug-trace.log` 一直在更新）。
    **判定一律读 `run-as` 下的文件**：`files/checks.log`（SELF_CHECK 结果）、sandbox 实例目录、`breadcrumb-<pid>.log`。
 2. 不要把"容器没响应广播"当成容器坏了：先用文件证据（`debug-trace.log` 是否在长）确认它活着，再判。
+
+### 真机实验的"开关卫生"（2026-12-01 用户要求，因一次真实事故而写）
+
+> **事故**：把 `debug.nextvm.loadMonitor` 设成 `0` 做 A/B 对照后**忘了恢复**，
+> 导致下一轮（`defbe15` = A + diag_ring）的探针"首测"实际跑在 `lm=0` 下，
+> 得到 `applied=0/1`、`slots=0/12` 这种与基线不可比的数字，白跑一轮。
+
+| 规矩 | 做法 |
+| --- | --- |
+| **实验前** | 先 dump 一份开关快照并**写进当轮记录**：`getprop \| grep -E 'debug\.(nextvm\|probe)'` |
+| **实验中** | 同一轮里**只改一个**开关（单一变量）；改了就记在记录里"本轮变量=…" |
+| **实验后** | **立即恢复推荐值**（见下表），或显式写明"本轮故意保留 X=0，原因是…" |
+| **记录里** | 判据必须与开关状态一起出现；**没有开关状态的判据视为不可比** |
+
+推荐值（真机验收默认）：
+
+```powershell
+adb shell setprop debug.nextvm.loadMonitor 1      # 加载监视（M1/M2）—— 关掉会少 N07/N09/N11/J26/J27 覆盖，且曾触发 Scudo 堆损坏
+adb shell setprop debug.nextvm.javaIo 0           # Java 层 I/O 重定向默认关（会让 via 完全不可交互）
+adb shell setprop debug.probe.suite ''            # 探针 suite 用完必须清空，否则影响下一轮
+# pkgAllow / symAllow / libAllow 保持默认，不要在本机长期留实验值
+```
+
+> 为什么这条比"多跑一轮"更重要：`loadMonitor=0` 看起来只是"少打几个槽"，
+> 实测还会让探针线程触发 `Scudo: corrupted chunk header` 堆损坏（`记录-20261130-组合矩阵与稳定基线对照.md` §G2），
+> 带着它做的任何"回归判断"都可能把随机崩溃算到新代码头上。
+
+### 真机脚本的稳健性（同一类事故，2026-12-01 第二次踩）
+
+| 规矩 | 反例（都真实发生过） |
+| --- | --- |
+| **一条 pwsh 命令 ≤3 步**，每步校验关键返回值（实例名非空 / `pidof` 有值 / 报告路径存在） | 一条命令串了 8 步，中途 `adb: daemon not running; starting now`，某步静默失败 → 判成"无报告"→ 误疑代码回归 |
+| 写文件前 **`New-Item -ItemType Directory -Force`** | 往新目录 `Out-File` 失败，`node` 报 `MODULE_NOT_FOUND`，差点又一次误判 |
+| **先判复现性**（同版本再跑 1–2 次）、**先排除脚本因素**，再进规则 18.4 的回退验证 | 一次 `Scudo` 崩溃就下"回归"结论，白跑一轮回退对照（同版本 run3 完全正常） |
+
+> 三次误判的合集：`probe-104` 把真实 via 拉起（守卫缺失）→ `loadMonitor=0` 忘恢复 → 串步/未建目录。
+> 复盘见 `docs/输出/记录/记录-20261201-bad01f7验证与脚本稳健性.md` §四。
 
 ## 设计理念（改动前第一道尺子）
 
@@ -892,45 +934,54 @@ node tools/lint/check-jni-contract.mjs   # Kotlin external ↔ C++ 导出（24�
 
 ---
 
-## 交接要点（**2026-11-30 傍晚，B′ 真机验证后**）
+## 交接要点（**2026-12-01，patch 崩溃已修 + 两处 ring 迁移后**）
 
-> 历史快照（2026-11-27 process slot / 2026-11-30 凌晨 B′ 落地）已归档：
-> `docs/输出/记录/记录-交接-20261127.md`、`docs/输出/记录/记录-20261130-加载监视异步化真机验证.md`。
-> **本节只写"现在该知道什么"。**
+> 历史快照（2026-11-27 process slot / 2026-11-30 B′ / 2026-11-30 A-B 对照）已归档：
+> `docs/输出/记录/记录-交接-20261127.md`、`记录-20261130-加载监视异步化真机验证.md`、
+> `记录-20261130-A-B双路线真机对照.md`。**本节只写"现在该知道什么"。**
 
-1. **版本**：容器代码 **`32088b3`**（B′ 异步化 + 图形栈例外 A）；探针 **`edf2dbe`**（106 项，含 `X2`）。
-   设备已装 **`1.0.0-edf2dbe`**（= 容器 `32088b3` 代码，versionCode 170）。
-   **版本号口径**：asset 名取**容器仓库 HEAD**；APK 内 `versionName` 仍取**主仓库 `GITHUB_SHA`** ——
-   两者不一致是正常的，**不要用 `versionName` 反推容器 sha**。
-2. **最新真机结论（B′ 验证完）**：`applied=2 slots=17` 与图形栈例外 A 生效，
-   **但探针仍崩** —— 崩点从 `dlopen` 返回路径移到 `patch_thread_main → patch_newly_loaded_libraries →
-   install_hooks_callback → patch_library_got+0x58c`（`d_ptr=0x9d98` 被当绝对地址解引用）。
-   **探针仍拿不到 `probe-report.json`**（`X1/X2/N03–N09` 无新数据）。via 主页正常。
-   （`X2` 曾于 2026-11-29 打通——via 在容器内打开 bing 并完整渲染，证据
-   `docs/输出/记录/记录-20261129-X2跨应用传参打通.md`；本轮因探针崩未能复验。）
-   证据与三个候选修法：`docs/输出/记录/记录-20261130-加载监视异步化真机验证.md`
-3. **崩点定位方法（下次直接复用）**：从 APK 解 `.so` 解析 ELF 函数符号表 —
-   `python tools/tmp/locate-crash.py dist/c-32088b3.apk 480ac`（本机无 NDK/llvm-objdump 也能定位到函数+函数内偏移）。
-4. **加载监视（M1/M2）四个前提 bug 已修**（缺一个就 `applied=0`）：
+1. **版本**：容器 `baseline-v150` = **`bad01f7`**
+   （A 的 `d_ptr` 归一化 + `core/diag_ring.h` 抽取 + v148/FsRecord 两处迁移）；
+   探针 **`edf2dbe`**（106 项）。设备已装 `container-baseline-v150-bad01f7.apk`（versionCode 176）。
+   **版本号口径**：asset 名取**容器 HEAD**；APK 内 `versionName` 取**主仓库 `GITHUB_SHA`** ——
+   两者不一致正常，**不要用 `versionName` 反推容器 sha**。
+2. **最新真机结论（2026-12-01，`lm=1`）**：**探针零崩溃、105 项 ok=100 / fail=1(P28 预期)、
+   `applied=3 slots=29`、`X1.cross_guest_start` 与 `X2.open_url_in_via` 双 ok**；
+   via 在容器内打开 `https://www.bing.com` 并**完整渲染**（截图 `probe-reports/shot-x2.png`）。
+   崩溃的真正根因与修复见 §3，**不再是"待修"**。
+3. **崩溃根因（已修）**：`patch_library_got` 把 `dynamic` 的 `d_ptr` 当绝对地址，
+   而异步/poller 路径可能拿到**未重定位**的库（现场 `d_ptr=0x9d98`、`fault 0x9da0`）。
+   **修法 = A**：4 处 `d_ptr` 归一化（`p < base → p + base`）+ 256MB 窗口校验 + `patch skip: unrelocated` 诊断。
+   实测 `unrelocated=0` 说明是"修对了"而非"跳过"。详见 `记录-20261130-A-B双路线真机对照.md`。
+   **B（只 patch 刚加载的库）不能单独修这个问题**（崩点一模一样），但仍有性能价值，排队。
+4. **`loadMonitor=0` 不再是止血开关**：它会让 `N07/N09/N11`+`J26/J27` 失败，
+   且曾触发探针线程 `Scudo: corrupted chunk header`（见「开关卫生」）。真机验收固定 `lm=1`。
+   （开关本身仍可用：`lm=0` → `applied` 0↔2、`hook-syms.log` 有↔无。**坑**：`g_load_monitor` 必须初始
+   `false`，因为首趟 `nativeInit` 早于 `setupLibAllow`。）
+5. **崩点定位方法（下次直接复用）**：从 APK 解 `.so` 并解析 ELF 函数符号表 —
+   `python tools/tmp/locate-crash.py dist/c-<sha>.apk <offset，十六进制不带 0x>`
+   （本机无 NDK / `llvm-objdump` 也能定位到「函数名 + 函数内偏移」）。
+6. **加载监视（M1/M2）四个前提 bug 已修**（缺一个就 `applied=0`）：
    ① `classify_lib` 库级 skip 短路 ② 重定位表判空未算 `rela_dyn` ③ `install_hooks_callback` 硬编码跳过 `libart.so`
    ④ hook 表缺 `__loader_android_dlopen_ext`。详见 `docs/输出/调研/评估-双份常量表的同类缺陷排查.md`。
-5. **A/B 开关（可用）**：`debug.nextvm.loadMonitor=0` → 完全不 patch 加载入口
-   （实测 `applied` 0↔2、`hook-syms.log` 有↔无、崩次数 1↔6）。
-   **坑**：`g_load_monitor` 必须初始 `false`（首趟 `nativeInit` 早于 `setupLibAllow`）。
-6. **可观测字段**：`hook stats` 末尾 `patch_req=` / `patch_pass=`；`hook-syms.log` 有
+7. **可观测字段**：`hook stats` 末尾 `patch_req=` / `patch_pass=`；`hook-syms.log` 有
    `patch async thread started`、`patch async pass #N req=M done`、`load monitor skip graphics: <file>`。
-   ⚠️ **已知观测缺口**：本轮 `hook-syms.log` 已写 `pass #1 req=2 done`，而 `hook stats` 仍是
+   ⚠️ **已知观测缺口**：`hook-syms.log` 已写 `pass #1 req=2 done` 时，`hook stats` 仍可能是
    `patch_req=0 patch_pass=0` —— 计数器与 pass 不同步，判读时不要只看计数器。
-7. **CI 产物命名（2026-11-29 起）**：`container-<branch>-<容器sha>.apk`（sha 取容器仓库 HEAD，
+8. **CI 产物命名（2026-11-29 起）**：`container-<branch>-<容器sha>.apk`（sha 取容器仓库 HEAD，
    不要用主仓库 `GITHUB_SHA` —— 曾出现 `#167` 名叫 `eb311ee` 而代码是 `9f484c2`）；
    探针 `probe-<branch>-<sha>-<abi>.apk`。
-8. **CI 守卫**：`check-hook-tables.mjs`（`cpp-core-test` 内）断言 `kLoadMonitorRules` 的符号都在
+9. **CI 守卫**：`check-hook-tables.mjs`（`cpp-core-test` 内）断言 `kLoadMonitorRules` 的符号都在
    `g_hook_entries`、`SYM_ALLOW` 同理、Kotlin `LOAD_MONITOR` 与 C++ 规则表一致。**缺陷 #18 就是它要拦的**（`STATUS.md` §2.1）。
-9. **改容器后本地必过**（毫秒级）：`kotlin-lint` / `check-imports`（跨模块）/ `check-diag-channels` /
-   `check-probe-ids` / `check-hook-tables --repo _ref/ShitJumpingVM` / `check-jni-contract` / `paren-check`（C++ 括号）。
-10. **两条硬规则（因两次 CI 失败而写）**：见 `docs/输出/操作/操作-本会话工具偏好与脚本改码禁令.md` ——
+10. **改容器后本地必过**（毫秒级）：`kotlin-lint` / `check-imports`（跨模块）/ `check-diag-channels` /
+    `check-probe-ids` / `check-hook-tables --repo _ref/ShitJumpingVM` / `check-jni-contract` / `paren-check`（C++ 括号）。
+11. **两条硬规则（因两次 CI 失败而写）**：见 `docs/输出/操作/操作-本会话工具偏好与脚本改码禁令.md` ——
     ① 改代码必须 `read` → `edit` 并**回读整个函数**；② **禁止用脚本源码字符串替换**。
-11. **代理端口唯一口径：`127.0.0.1:12450`**（2026-11-30 用户要求）；`7897` **已废弃**，
+12. **代理端口唯一口径：`127.0.0.1:12450`**（2026-11-30 用户要求）；`7897` **已废弃**，
     `gh-api.mjs` / `gh-clean-release.mjs` / `fetch-aosp.mjs` 默认值均已改为 12450。
-12. **下一轮第一件事**：按记录 §五 选 A（`d_ptr` 归一化 + 越界跳过，推荐）/ B（只 patch 刚加载的库）/
-    C（`loadMonitor=0` 止血先取 `X1/X2/N03–N09` 数据），改完按 `docs/输出/操作/操作-单轮开发测试流程.md` 复验。
+    注：本机 Clash 偶发未监听 12450（`ECONNREFUSED`），此时用 `GH_PROXY_MODE=direct` 直连。
+13. **下一轮第一件事**：`core/diag_ring.h` 还剩两处迁移 —— ① `JavaIoRecord`（保留 `g_java_io_recent_mu`，
+    `#seq op err= flags= path` 文本一字不改）② PropTrace（语义不同，先评估）；
+    之后是清理型重构 S1（`BIND_TIMEOUT_MS` 改名 / GMS 包名收敛 / `splitTabs` 抽 `test_util.h`）
+    与 JNI 瘦身（`core/jni_util.h` + 导出体抽 `ns_impl_*`）。
+    每步按 `docs/输出/操作/操作-单轮开发测试流程.md` 复验（真机 `all` 105 项 ok=100 为目标）。
