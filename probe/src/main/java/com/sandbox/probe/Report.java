@@ -72,8 +72,11 @@ public final class Report {
             o.put("id", id);
             o.put("group", group);
             o.put("name", name);
-            o.put("value", probe.get());
-            o.put("status", "ok");
+            String v = probe.get();
+            o.put("value", v);
+            // 机制兜底：lambda 用 `return "SKIPPED (...)"` 表达"本轮不适用/未就绪"时记 skipped，
+            // 否则"没跑"会被算成"通过"（2026-12-01 实测 X1/X2/H7/H6 共 9 处均如此）。
+            o.put("status", (v != null && v.startsWith("SKIPPED")) ? "skipped" : "ok");
         } catch (Throwable t) {
             try {
                 o.put("status", "fail");

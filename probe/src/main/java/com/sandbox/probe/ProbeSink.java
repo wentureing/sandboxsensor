@@ -30,12 +30,20 @@ final class ProbeSink {
 
     /** 显式记一项 skipped（未采样、超时等非失败情形）。 */
     void putSkipped(String id, String group, String name) {
+        putSkipped(id, group, name, null);
+    }
+
+    /** 同上，带原因（写进 value，便于在报告里看出"为什么没跑"）。 */
+    void putSkipped(String id, String group, String name, String cause) {
         try {
             JSONObject o = new JSONObject();
             o.put("id", id);
             o.put("group", group);
             o.put("name", name);
             o.put("status", "skipped");
+            if (cause != null) {
+                o.put("value", cause);
+            }
             entries.put(o);
         } catch (Throwable ignored) {
             // 记录 skipped 失败不影响其它项

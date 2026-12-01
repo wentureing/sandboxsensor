@@ -496,44 +496,47 @@ public final class ProbeRunner {
         // X1（2026-11-27）：跨应用启动 —— 容器内 A 打开 B 的最小判据。
         // **前置守卫**：目标必须已在容器内安装，否则 startActivity 会落到容器外的真实 app
         // （实测 mark.via 未装进容器时会把真 via 拉起来，且 BinderWrap 不改写）。
-        put("X1.cross_guest_start", "crosspkg", "startActivity to another guest", () -> {
-            final String target = "mark.via";
-            final String targetAct = "mark.via.Shell";
-            if (!isGuestInstalledInContainer(target)) {
-                return "SKIPPED (not installed in container: " + target + ")";
-            }
-            try {
-                android.content.Intent i = new android.content.Intent();
-                i.setClassName(target, targetAct);
-                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                return "dispatched target=" + target + "/" + targetAct;
-            } catch (Throwable t) {
-                return "THREW " + t.getClass().getSimpleName() + ": " + t.getMessage();
-            }
-        });
+        // 未安装时记 skipped（不是 ok）：否则"没跑"会被算成"通过"。
+        final String xTarget = "mark.via";
+        if (!isGuestInstalledInContainer(xTarget)) {
+            putSkipped("X1.cross_guest_start", "crosspkg", "startActivity to another guest",
+                    "SKIPPED (not installed in container: " + xTarget + ")");
+            putSkipped("X2.open_url_in_via", "crosspkg", "让容器内 via 打开 URL（隐式 ACTION_VIEW + data）",
+                    "SKIPPED (not installed in container: " + xTarget + ")");
+        } else {
+            put("X1.cross_guest_start", "crosspkg", "startActivity to another guest", () -> {
+                final String target = xTarget;
+                final String targetAct = "mark.via.Shell";
+                try {
+                    android.content.Intent i = new android.content.Intent();
+                    i.setClassName(target, targetAct);
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                    return "dispatched target=" + target + "/" + targetAct;
+                } catch (Throwable t) {
+                    return "THREW " + t.getClass().getSimpleName() + ": " + t.getMessage();
+                }
+            });
 
-        // X2：跨应用 + 传参 + 隐式 intent —— 让容器内 via 打开指定 URL。
-        // 三件事一起验：①能否派发到另一个 guest（不走容器外）②隐式 ACTION_VIEW 是否被虚拟 PM 解析
-        // ③URI 作为 data 能否到达目标。用 setPackage 限定目标，避免落到系统浏览器。
-        put("X2.open_url_in_via", "crosspkg", "让容器内 via 打开 URL（隐式 ACTION_VIEW + data）", () -> {
-            final String target = "mark.via";
-            final String url = "https://www.bing.com";
-            if (!isGuestInstalledInContainer(target)) {
-                return "SKIPPED (not installed in container: " + target + ")";
-            }
-            try {
-                android.content.Intent i =
-                        new android.content.Intent(android.content.Intent.ACTION_VIEW);
-                i.setData(android.net.Uri.parse(url));
-                i.setPackage(target);
-                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
-                return "dispatched action=VIEW data=" + url + " pkg=" + target;
-            } catch (Throwable t) {
-                return "THREW " + t.getClass().getSimpleName() + ": " + t.getMessage();
-            }
-        });
+            // X2：跨应用 + 传参 + 隐式 intent —— 让容器内 via 打开指定 URL。
+            // 三件事一起验：①能否派发到另一个 guest（不走容器外）②隐式 ACTION_VIEW 是否被虚拟 PM 解析
+            // ③URI 作为 data 能否到达目标。用 setPackage 限定目标，避免落到系统浏览器。
+            put("X2.open_url_in_via", "crosspkg", "让容器内 via 打开 URL（隐式 ACTION_VIEW + data）", () -> {
+                final String target = xTarget;
+                final String url = "https://www.bing.com";
+                try {
+                    android.content.Intent i =
+                            new android.content.Intent(android.content.Intent.ACTION_VIEW);
+                    i.setData(android.net.Uri.parse(url));
+                    i.setPackage(target);
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                    return "dispatched action=VIEW data=" + url + " pkg=" + target;
+                } catch (Throwable t) {
+                    return "THREW " + t.getClass().getSimpleName() + ": " + t.getMessage();
+                }
+            });
+        }
     }
 
     /** guest 是否已安装进容器：看容器实例目录下有没有 `<pkg>_<ts>`。 */
@@ -1023,35 +1026,56 @@ public final class ProbeRunner {
      * 说明见 docs/设计/设计-嵌合方案v2-联网核实后完善.md §8.7
      */
     private void probeLoadMonitor() {
+        final File syms = new File("/data/user/0/com.nextvm.app/files/hook-syms.log");
+        // 未就绪/已关闭 → skipped（不是 ok）；否则"没生效"会被算成"通过"
+        if (!syms.canRead()) {
+            putSkipped("H7.load_monitor", "native",
+                    "加载监视与 .init_array 时序量化（读 hook-syms.log）",
+                    "SKIPPED (hook-syms.log unreadable)");
+            return;
+        }
+        final String lm = readProp("debug.nextvm.loadMonitor");
+        if ("0".equals(lm)) {
+            putSkipped("H7.load_monitor", "native",
+                    "加载监视与 .init_array 时序量化（读 hook-syms.log）",
+                    "SKIPPED (loadMonitor=0)");
+            return;
+        }
         put("H7.load_monitor", "native", "加载监视与 .init_array 时序量化（读 hook-syms.log）", () -> {
-            File syms = new File("/data/user/0/com.nextvm.app/files/hook-syms.log");
-            if (!syms.canRead()) {
-                return "SKIPPED (hook-syms.log unreadable)";
-            }
-            java.util.List<String> lines = new java.util.ArrayList<>();
+            // 判据一：`load monitor allow` 各出现 libart.so/libdl.so 一行（含目标符号名）
+            // 判据二：`patch syms` 行必须带 jmprel=/rela_dyn= 字段（否则容器过旧）
+            java.util.List<String> patchLines = new java.util.ArrayList<>();
+            java.util.List<String> allowLines = new java.util.ArrayList<>();
             try (java.io.BufferedReader r = new java.io.BufferedReader(
                     new java.io.InputStreamReader(
                             new java.io.FileInputStream(syms), "UTF-8"))) {
                 String l;
                 while ((l = r.readLine()) != null) {
-                    if (l.startsWith("patch syms:")) lines.add(l);
+                    if (l.startsWith("patch syms:")) patchLines.add(l);
+                    else if (l.startsWith("load monitor allow")) allowLines.add(l);
                 }
             }
-            if (lines.isEmpty()) {
-                return "SKIPPED (no patch syms line yet)";
+            if (patchLines.isEmpty()) {
+                throw new IllegalStateException("no patch syms line yet");
             }
-            boolean hasFields = lines.get(0).contains("jmprel=");
-            boolean artPatched = false;
-            boolean dlPatched = false;
-            for (String l : lines) {
-                if (l.contains("libart.so") && l.contains("android_dlopen_ext")) artPatched = true;
-                if (l.contains("libdl.so") && l.contains("__loader_android_dlopen_ext")) dlPatched = true;
-            }
+            boolean hasFields = patchLines.get(0).contains("jmprel=");
             if (!hasFields) {
                 throw new IllegalStateException("hook-syms.log 缺少 jmprel=/rela_dyn= 字段（容器过旧）");
             }
+            boolean artPatched = false;
+            boolean dlPatched = false;
+            for (String l : allowLines) {
+                if (l.contains("libart.so") && l.contains("android_dlopen_ext")) artPatched = true;
+                if (l.contains("libdl.so") && l.contains("__loader_android_dlopen_ext")) dlPatched = true;
+            }
             String verdict = (artPatched && dlPatched) ? "both" : (artPatched || dlPatched ? "partial" : "none");
-            return "lines=" + lines.size() + " fields=ok arm=" + (artPatched ? 1 : 0)
+            if ("none".equals(verdict)) {
+                // lm=1 却一个加载入口都没放行 ⇒ 加载监视真的没生效（2026-12-01 实测曾因只看 patch syms 行而误判 ok）
+                throw new IllegalStateException("加载监视未生效: patch=" + patchLines.size()
+                        + " allow=" + allowLines.size() + " lm=" + lm);
+            }
+            return "lines=" + patchLines.size() + " allow=" + allowLines.size()
+                    + " fields=ok arm=" + (artPatched ? 1 : 0)
                     + " dl=" + (dlPatched ? 1 : 0) + " verdict=" + verdict;
         });
     }
@@ -1183,6 +1207,25 @@ public final class ProbeRunner {
 
     private void putSkipped(String id, String group, String name) {
         sink.putSkipped(id, group, name);
+    }
+
+    private void putSkipped(String id, String group, String name, String cause) {
+        sink.putSkipped(id, group, name, cause);
+    }
+
+    /** 读一个 debug 属性（容器用它开/关能力）；读失败返回空串。 */
+    private static String readProp(String key) {
+        try {
+            java.lang.Process p = Runtime.getRuntime().exec(new String[] {"getprop", key});
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+            String line = r.readLine();
+            r.close();
+            p.waitFor();
+            return line == null ? "" : line.trim();
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     /** 供各 Probe 族与 DiagProbes 复用（读大文件必须循环）。 */
