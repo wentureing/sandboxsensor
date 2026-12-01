@@ -28,13 +28,14 @@
 | **`[层级档位]` 四级档位** | ✅ **生效** | `bare/isolate/content/full` + `TIER_SET/TIER_LIST`；首次生成的 conf 即含该节；`mark.via=content` 与旧模板等价 |
 | **via 主页（B 态 + `content`）** | ✅ **生效** | 干净安装后生成 `homepage2.html`(6349)/`homepage.css`(5661)/`features`(751)，截图正常 |
 | **via 离线页面列表** | ❌ **未解决（via 侧）** | 文件保存成功（616 KB 落 `external_data/files/offline/`）但列表为空；`applied=0` 属正常、WebView 写在 isolated 进程。见 `../输出/调研/结论-干净安装后离线保存异常的定位.md` |
-| **native GOT patch 覆盖范围** | ⚠️ **默认只覆盖 app 库** | `openDiag=0` + `LibAllowDefaults` 空 ⇒ 系统库不 patch；`javaIo=0` ⇒ Java 层不装 |
-| **`.rela.dyn`（`DT_RELA`）遍历** | ❌ **缺失** | 只遍历 `DT_JMPREL`；全局函数指针调用漏 patch。见 `../输出/调研/评估-待补缺陷的官方性与性能影响.md` |
-| **GOT 写后内存屏障** | ❌ **缺失** | 实测 `__sync_synchronize`/`dmb`/`atomic_thread_fence` **全 0 命中** |
-| **加载监视（`System.loadLibrary`）** | ❌ **缺失** | `libart.so`/`libdl.so` 从未被 patch ⇒ `hooked_android_dlopen_ext` 看不到。方案见 `../设计/设计-嵌合方案v2-联网核实后完善.md` |
+| **native GOT patch 覆盖范围** | ⚠️ **默认只覆盖 app 库 + 加载入口两符号** | `openDiag=0` + `LibAllowDefaults` 空 ⇒ 其它系统库不 patch；加载监视 M1/M2 例外：`libdl.__loader_android_dlopen_ext` + `libart.android_dlopen_ext` |
+| **GOT patch 崩溃（`d_ptr` 未重定位）** | ✅ **已修（`bad01f7`，即 A）** | `p < base → p + base` 归一化 + 256MB 窗口校验 + `patch skip: unrelocated` 诊断；实测 `unrelocated=0`（是修对而非跳过），探针零崩溃。见 `../输出/记录/记录-20261130-A-B双路线真机对照.md` |
+| **`.rela.dyn`（`DT_RELA`）遍历** | ✅ **已补（`04df55c` 起）** | `hook-syms.log` 增 `jmprel=<n> rela_dyn=<n>`；与 `DT_JMPREL` 共用打槽逻辑 |
+| **GOT 写后内存屏障** | ⚠️ 未加（评估为非必需） | 实测屏障类调用全 0 命中；GOT 是数据经 `blr` 间接跳转，`__builtin___clear_cache` 非必需（见计划 §四"已否决"） |
+| **加载监视（`System.loadLibrary`）** | ✅ **已生效（M1/M2）** | `hook-syms.log` 有 `load monitor allow libdl/libart` + `hit` 行；`applied=2→3`、`slots=17→29` |
 | **`dlsym` 直调 / raw syscall 兜底** | ❌ **不存在（且明确不做）** | `dlsym` 是原理边界（探针 `H1` 固定为"预期绕过"）；`hooked_syscall` 只记日志；seccomp 只作诊断。见 `现状-dlsym直调与raw-syscall的兜底现状与代价.md` |
-| **加载监视规则表 ↔ hook 表一致性** | ❌ **缺失校验（缺陷 #18）** | M2 的 `__loader_android_dlopen_ext` 曾因 hook 表缺该符号而白放行；详见 `../../STATUS.md` §2.1 |
-| **探针 `N03–N09`** | ❌ **红（时序）** | 测试完成 `16:35:16.9` vs patch 完成 `16:35:21.2`（晚 4.3 s）。见 `../输出/调研/结论-探针N03-N09是测试早于延迟patch.md` |
+| **加载监视规则表 ↔ hook 表一致性** | ✅ **已加 CI 守卫** | `check-hook-tables.mjs` 断言三方一致；缺陷 #18 存档见 `../../STATUS.md` §2.1 |
+| **探针 `N03–N09`** | ✅ **全 ok（2026-12-01）** | `lm=1` 下 `awaitHooksPatched` 等到 patch 完成再跑 native 项；`suite=all` 105 项 ok=100 |
 | Binder 代理（AM/PM/系统服务） | ✅ 生效 | `installAllProxies` 在 `VirtualEngine.initialize()`（每进程） |
 | `VirtualContext` 路径改写（26 个 override） | ✅ 生效 | 探针 W36：`getFilesDir()` 返回沙箱真路径 |
 | native GOT/PLT patch（被 patch 的 so） | ✅ 生效 | 架构文档 + `NS_HOOK_SYSTEM_LIBS=0` 日志 |

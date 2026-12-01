@@ -1,7 +1,8 @@
 # 项目状态（STATUS）
 
-> 最后更新：**2026-11-30 傍晚**（容器代码 `32088b3`；探针 `edf2dbe`；设备已装 `1.0.0-edf2dbe`；
-> B′ 异步化候选 V1–V6 已验：**V2/V6 仍 FAIL**，见 `docs/输出/记录/记录-20261130-加载监视异步化真机验证.md`）
+> 最后更新：**2026-12-01**（容器 `baseline-v150` = `bad01f7`；探针 `edf2dbe`；设备已装 `bad01f7`/versionCode 176；
+> 崩溃已由 A（`d_ptr` 归一化）修好，**105 项 ok=100、零崩溃、X1/X2 双 ok、bing 完整渲染**；
+> 见 `docs/输出/记录/记录-20261201-lm1全绿与X2渲染.md`、`记录-20261201-bad01f7验证与脚本稳健性.md`）
 > 本文件只回答「当前状态」。文档怎么找见 `docs/README.md`；
 > **历史事实/边界**见 `docs/输出/记录/记录-STATUS20261125-归档.md`；
 > **被推翻的结论**见 `docs/archive/错误结论-2026-11/`（引用任何结论前先对照一遍）。
@@ -10,26 +11,24 @@
 
 ## 0. 一句话现状
 
-**加载监视异步化（B′）已真机验证：放大因素消掉了，但崩溃没消失 —— 崩点从 `dlopen` 返回路径
-移到专用 patch 线程里的 `patch_library_got`（遍历到未重定位/已卸载的库，`d_ptr=0x9d98` 被当指针解引用）。**
-`applied=2 slots=17` 与图形栈例外 A 均生效，via 主页正常；
-**探针仍拿不到 `probe-report.json`（V6 FAIL）**，`X1/X2/N03–N09` 本轮无新数据。
+**native GOT patch 的崩溃已修复**（A：`d_ptr` 未重定位 → `p < base ? p + base` + 256MB 窗口校验），
+探针在 `lm=1` 下**零崩溃跑完 105 项**（ok=100 / skip=4 / fail=1=P28 预期），`applied=3 slots=29`，
+`X1` 跨客启动与 `X2` 打开 bing 双 ok 且**页面完整渲染**（截图证据）。
+**当前主线转向 native 职责分割（R2）**：把 `native-hook.cpp` 里的纯逻辑继续下沉到 `core/*`，
+JNI 导出与 hook 入口不动。
 
-## 0.1 2026-11-30 傍晚本轮结果（B′ 验证）
+## 0.1 2026-12-01 结果（A 合入 + 两处 ring 迁移）
 
 | 判据 | 结果 | 证据 |
 | --- | --- | --- |
-| V1 `lib_filter_test` | ✅ | `module-test` success |
-| **V2 探针不再崩** | ❌ **仍崩** | `SIGSEGV` @ `patch_library_got+0x58c`（`patch_thread_main` 线程内） |
-| V3 `patch async done` | ⚠️ 部分 | 有 `thread started` + `pass #1 req=2 done`；`#2` 即崩溃那趟 |
-| V4 `applied=2 slots=17` | ✅ | `hook stats`（`rules=22`） |
-| V5 加载页面 | ⚠️ via 主页正常；`X2`（bing）未跑到 | breadcrumb 到 `cb onActivityResumed` |
-| V6 探针跑完 | ❌ | 无 `probe-report.json`，只有 `probe-early.json` |
-| 图形栈例外 A | ✅ | `load monitor skip graphics: libEGL_adreno / libGLESv1_CM / libGLESv2` |
-| 计数观测缺口 | ⚠️ | `patch_req=0 patch_pass=0`，但 `hook-syms.log` 已写 `pass #1 req=2 done` —— 计数器与 pass 不同步 |
-
-> 下一步建议（三选一，详见记录 §五）：**A** `d_ptr` 归一化 + 越界跳过（~15 行，推荐先做）；
-> **B** 不遍历、只 patch 刚加载的库；**C** `debug.nextvm.loadMonitor=0` 先止血取 `X1/X2/N03–N09` 数据。
+| A 修崩溃（`d_ptr` 归一化） | ✅ | `patch skip: unrelocated` 计数=0（是"修对了"而非"跳过"）；零崩溃 |
+| 探针 `suite=all` | ✅ **105 项 ok=100 / skip=4 / fail=1** | fail 仅 `P28.sdcard_write`（预期：沙箱无测试文件、宿主文件未改写） |
+| `applied/slots` | ✅ `applied=3 slots=29`（+5s） | 与 A 单独验证一致 |
+| `lm=1` 生效 | ✅ | `load monitor allow libdl/libart` + `hit` 多行 + `patch async pass #1 done` |
+| `X1` / `X2` | ✅ 双 ok | `X1 dispatched target=mark.via/mark.via.Shell`；`X2 action=VIEW data=https://www.bing.com` |
+| X2 真实效果 | ✅ bing 完整渲染 | 标题「搜索 - Microsoft 必应」+ 中文/图片/布局全对（`probe-reports/shot-x2.png`） |
+| `core/diag_ring.h`（v148 + FsRecord 迁移） | ✅ 无回归 | 同版本三轮 + 回退对照 `defbe15` 结果完全一致 |
+| 遗留偶发 | ⚠️ `Scudo: corrupted chunk header`（`probe-runner` 线程，3 轮中 1 次） | 已登记队列，非 FsRecord 迁移引起（同版本 run3 全绿） |
 
 ## 0.2 2026-11-29→30 上一轮成果（保留）
 
@@ -50,11 +49,11 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 容器代码 | **`32088b3`**（加载监视异步化 B′ + 图形栈例外 A） |
+| 容器代码 | **`bad01f7`**（`baseline-v150`：A 修崩溃 + `core/diag_ring.h` + v148/FsRecord 迁移） |
 | 探针 | **`edf2dbe`**，静态 **106 项**（含 `X2`、`H7`） |
-| 设备包 | **`1.0.0-edf2dbe`**（= 容器 `32088b3` 代码，versionCode 170；2026-11-30 16:50 覆盖安装） |
-| 探针可跑性 | ❌ **仍崩**（B′ 之后崩在 `patch_library_got`，非 `nCreateProxy`） |
-| via | ✅ 主页正常（`X2` 打开 bing 待探针可跑后复验） |
+| 设备包 | **`container-baseline-v150-bad01f7.apk`**（versionCode 176；`versionName` 取主仓库 sha，正常不一致） |
+| 探针可跑性 | ✅ **105 项全绿、零崩溃**（`lm=1`） |
+| via | ✅ 主页正常；**`X2` 打开 bing 已复验并完整渲染** |
 
 > 口径（**2026-11-30 更正**）：**asset 名**取容器仓库 HEAD（`container-<branch>-<容器sha>.apk`）；
 > **APK 内 `versionName` 仍取主仓库 `GITHUB_SHA`**（本轮 `1.0.0-edf2dbe`）—— 两者不一致是正常现象，
@@ -89,7 +88,7 @@
 
 | # | 问题 | 现状 / 下一步 |
 | --- | --- | --- |
-| **0（最优先）** | **B′ 产物已验（2026-11-30）：V2/V6 仍 FAIL** | 崩点已从 `dlopen` 返回路径移到 `patch_thread_main → patch_library_got+0x58c`（`d_ptr=0x9d98` 被当指针）。下一步按记录 §五 选 A（`d_ptr` 归一化 + 越界跳过）/ B（只 patch 刚加载的库）/ C（`loadMonitor=0` 止血取数据）。见 `docs/输出/记录/记录-20261130-加载监视异步化真机验证.md` |
+| **0（最优先）** | **native 职责分割（R2）** | A 修崩溃后 native 是唯一主线：`core/diag_ring.h` 已收编 v148/FsRecord，剩 `JavaIoRecord`（→ `OverwriteRing`）与 PropTrace（语义不同，先评估）；然后 `proc_spoof` / `seccomp_attr` / `got_patch`。判据见 `docs/计划/计划-重构阶段任务总表.md` R2 |
 | **1** | **B4-4 剩余 f′/g/g′/h** | a–f 已完成（VAM 1 633 行）。下一步 **B4-4f′**：`attachBaseContext` 编排 + `disableCheckJniForGuest`（叶子已搬成 object → 零注入）。见 `docs/计划/计划-重构阶段任务总表.md` R1 |
 | **2** | **native 重构第一轮（N1a）** | ✅ **已落地**：`core/path_spoof.{h,cpp}` + 33 条 golden 向量 + host 测试。下一步 **N1b**（`proc_spoof` 拆"读 + 转"） |
 | 3 | L2 两实例共用 slot | 属多实例缺口（M4）；用户已同意顺序但**暂缓**，见 `计划-多实例支持缺口清单.md` |
