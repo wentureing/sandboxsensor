@@ -71,8 +71,19 @@
 | --- | --- | --- |
 | v148 connect / failed-DNS 事件（512） | ✅ 已迁移 | `g_v148_ring`（`hooked_connect` / `hooked_getaddrinfo` / `nativeDumpConnectProbe`） |
 | `FsRecord` 文件操作（32） | ✅ 已迁移（2026-12-01） | `g_fs_recent_ring`（`fs_record` / `nativeGetFsRecent` / `nativeResetFsStats`）；`g_fs_recent_mu` 仍由调用方持有 |
-| `JavaIoRecord` 最近 open/access | ⏳ 待迁移 | `g_java_io_recent` + `JavaIoHooks.nativeGetRecent` |
+| `JavaIoRecord` 最近 open/access（32） | ✅ 已迁移（2026-12-01） | `g_java_io_recent_ring`（`java_io_record` / `JavaIoHooks.nativeGetRecent` / `nativeClearRecent`）；`g_java_io_recent_mu` 仍由调用方持有 |
 | PropTrace 名字表（384） | ⏳ 评估中（语义为"时间窗去重"，非纯 ring） | `g_pt_names` |
+
+### JavaIoRecord 迁移的等价性（规则 10 对照）
+
+| 项 | 迁移前 | 迁移后 | 是否等价 |
+| --- | --- | --- | --- |
+| 取槽 | `int seq = g_java_io_recent_seq.fetch_add(1); g_java_io_recent[seq % 32]` | `g_java_io_recent_ring.next(nullptr)`（内部同一 `fetch_add` + `% Cap`） | ✅ |
+| 计数 | `g_java_io_recent_seq.load()` | `g_java_io_recent_ring.seq()` | ✅ |
+| 读第 i 条 | `g_java_io_recent[i % 32]` | `g_java_io_recent_ring.at(i)` | ✅ |
+| 清空 | `seq.store(0)` + `memset(数组, 0, sizeof)` | `reset()`（清 seq）+ 逐槽 `at(i) = JavaIoRecord{}`（等价全零） | ✅ **特意保留"连数据一起清零"**，因为原实现如此 |
+| 输出文本 | `#%d %s err=%d flags=0x%x %s\n` | 一字未改 | ✅ |
+| 锁 | 调用方 `g_java_io_recent_mu` | 不变 | ✅ |
 
 ### FsRecord 迁移的等价性（规则 10 对照）
 
