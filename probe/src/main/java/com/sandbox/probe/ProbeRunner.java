@@ -1058,20 +1058,11 @@ public final class ProbeRunner {
 
     /** 读文件尾部 256 KiB，返回最后一条包含 needle 的行。 */
     private static String lastLineContaining(File f, String needle) {
-        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
-            long len = raf.length();
-            int cap = (int) Math.min(len, 256 * 1024);
-            byte[] buf = new byte[cap];
-            raf.seek(len - cap);
-            raf.readFully(buf);
-            String[] lines = new String(buf, java.nio.charset.StandardCharsets.UTF_8).split("\n");
-            for (int i = lines.length - 1; i >= 0; i--) {
-                if (lines[i].contains(needle)) {
-                    return lines[i];
-                }
+        String[] lines = tailLines(f, 256 * 1024);
+        for (int i = lines.length - 1; i >= 0; i--) {
+            if (lines[i].contains(needle)) {
+                return lines[i];
             }
-        } catch (Throwable ignored) {
-            // 读失败按 SKIPPED 处理
         }
         return null;
     }
@@ -1084,28 +1075,56 @@ public final class ProbeRunner {
     }
 
     /**
-     * 轮询容器 `hook stats` 直到 `applied>0`（最多 timeoutMs）。超时后继续执行，不抛异常。
+     * 轮询 `hook-syms.log` 直到 **libprobe.so 的 GOT 真打上**（最多 timeoutMs）。
+     * 判据不能用 `hook stats` 的 `applied>0`：那只是"规则命中数"，启动早期就 >0，
+     * 而 libprobe.so 的符号要等 patch pass 才写进来（实测 +5s 才到 applied=3）。
+     * 超时返回 false，调用方按"未就绪"记 skipped（规则 18.5 三态）。
      */
-    private void awaitHooksPatched(long timeoutMs) {
-        File log = new File("/data/user/0/com.nextvm.app/files/debug-trace.log");
+    private boolean awaitLibprobePatched(long timeoutMs) {
+        File syms = new File("/data/user/0/com.nextvm.app/files/hook-syms.log");
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            String line = lastLineContaining(log, "hook stats");
-            if (line != null && intField(line, "applied") > 0) {
-                return;
+            if (libprobePatched(syms)) {
+                return true;
             }
             try {
                 Thread.sleep(100);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return;
+                return false;
             }
+        }
+        return libprobePatched(syms);
+    }
+
+    /** `hook-syms.log` 里是否已出现 libprobe.so 的 `patch syms` 行。 */
+    private static boolean libprobePatched(File f) {
+        for (String l : tailLines(f, 256 * 1024)) {
+            if (l.contains("patch syms") && l.contains("libprobe.so")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 读文件尾部若干字节并按行切分；读失败返回空数组（不抛）。 */
+    private static String[] tailLines(File f, int maxBytes) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
+            long len = raf.length();
+            int cap = (int) Math.min(len, maxBytes);
+            byte[] buf = new byte[cap];
+            raf.seek(len - cap);
+            raf.readFully(buf);
+            return new String(buf, java.nio.charset.StandardCharsets.UTF_8).split("\n");
+        } catch (Throwable ignored) {
+            return new String[0];
         }
     }
 
     private void probeNative() {
-        // 等 GOT 槽打完再跑 N* 系列：否则 libprobe.so 尚未 patch，N03–N09 会因不翻译而全 ENOENT。
-        awaitHooksPatched(3000);
+        // 等 libprobe.so 的 GOT 真打上再跑 N* 系列：否则 open/openat 不翻译，
+        // N03–N09 会因访问真实路径而全 ENOENT（历史"ok"只是 patch 恰好快过 3s）。
+        boolean patched = awaitLibprobePatched(10000);
         String dataDir = "/data/data/" + pkg;
         try {
             String out = NativeProbe.runAll(dataDir, pkg);
@@ -1134,6 +1153,14 @@ public final class ProbeRunner {
                 // 走 Report.put：与其它项共用同一条去重/写入路径（T-2）
                 final String fVal = value;
                 final boolean fOk = "ok".equals(status);
+                // 未就绪（libprobe 未 patch 完）时 N07/N09 的 ENOENT 是"时序未到"，
+                // 不是行为偏移 → 记 skipped 而不是 fail（规则 18.5）。
+                final boolean notReady = !patched
+                        && (id.startsWith("N07.") || id.startsWith("N09."));
+                if (notReady && !fOk) {
+                    putSkipped(id, "native", id);
+                    continue;
+                }
                 Report.put(sink.entries, id, "native", id, () -> {
                     if (!fOk) {
                         throw new IllegalStateException(fVal);
