@@ -109,6 +109,10 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror=return-type -pthread -O1 -I "$CORE" \
             "$TEST/diag_ring_test.cpp" \
             -o /tmp/diag_ring_test
+          # GOT patch 纯计算（R2-6）：指针归一化 / 256MB 窗口 / 动态段解析 / 重定位遍历
+          g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
+            "$CORE/got_patch.cpp" "$CORE/lib_filter.cpp" "$TEST/got_patch_test.cpp" \
+            -o /tmp/got_patch_test
 
       - name: Run golden vectors (path / pattern / spoof / lib-filter)
         working-directory: container
@@ -120,6 +124,7 @@ jobs:
           /tmp/lib_filter_test core/hook/src/test/resources/golden/lib_filter_vectors.tsv
           /tmp/diag_path_test core/hook/src/test/resources/golden/diag_path_vectors.tsv
           /tmp/diag_ring_test
+          /tmp/got_patch_test
 
       - name: Verify "(deleted)" suffix length (evidence + regression guard)
         working-directory: sensor
