@@ -58,6 +58,12 @@
 4. **容量是编译期常量**（`Cap` 必须 > 0）；不允许运行时扩容（诊断缓冲一旦能分配就跟"热路径零分配"红线冲突）。
 5. 头文件只依赖 `<atomic>`，不依赖 Android/JNI —— 这是它能在 `cpp-core-test` 里被 host g++ 编译的前提（**不要在模板里 include `<android/log.h>`**）。
 6. `OverwriteRing::at()` 在 `count < Cap` 时只对 `[0, seq)` 有意义；读取方必须先判 `count()`。
+7. **v148 通道的运行时路径在探针上不可观测**（2026-12-01 实测）：记录点被
+   `g_spoofed_package_name == "com.greenpoint.android.mc10086.activity"` 门控（只服务 CM 客），
+   探针 guest 永远不产生 `v148 connect-fail` / `gai-fail` / `CAPPED` 行。
+   所以本次迁移的验证只能靠：host 向量（D1–D6）+ 逐行等价 + 真机 `all` 105 项不回归；
+   **"日志里看不到 v148 行"不是回归。** 同理，`FsRecord`（`nativeGetFsRecent`）与
+   `JavaIoRecord` 在探针侧有真实触发点，迁移它们时可以直接看 `debug-trace.log` 的对应行。
 
 ## 迁移进度（每迁移一处，行为必须不变）
 
