@@ -73,6 +73,7 @@ public final class ProbeRunner {
         probeLibAllowApplied();
         probeDiagWriteSafe();   // H6：诊断路径豁免是否生效
         probeLoadMonitor();     // H7：加载监视与 .init_array 时序量化
+        probePatchPasses();     // H8：patch pass 次数与空跑率（验去抖）
         probeDiag();
 
         JSONObject root = new JSONObject();
@@ -1080,9 +1081,40 @@ public final class ProbeRunner {
         });
     }
 
+    /**
+     * H8：patch pass 是否过量（读 hook stats 的 late_passes / late_libs / libs / patch_merged）。
+     * 去抖前实测 44 趟只新增 3 个库（93% 空跑），故判据取 late_passes ≤ 8。
+     */
+    private void probePatchPasses() {
+        put("H8.patch_passes", "native", "patch pass 次数与空跑率（读 hook stats）", () -> {
+            File log = new File("/data/user/0/com.nextvm.app/files/debug-trace.log");
+            if (!log.canRead()) {
+                return "SKIPPED (debug-trace.log unreadable)";
+            }
+            final String line = lastLineContaining(log, "hook stats");
+            if (line == null) {
+                return "SKIPPED (no hook stats line yet)";
+            }
+            final int passes = intField(line, "late_passes");
+            final int added = intField(line, "late_libs");
+            final int scanned = intField(line, "libs");
+            final int merged = intField(line, "patch_merged");
+            if (passes < 0 || added < 0) {
+                throw new IllegalStateException("hook stats 缺少 late_passes/late_libs 字段（容器过旧）");
+            }
+            final int idle = Math.max(0, passes - added);
+            final String summary = "passes=" + passes + " libs_added=" + added
+                    + " scanned=" + scanned + " merged=" + merged
+                    + " idle=" + idle + "/" + passes;
+            if (passes > 8) {
+                throw new IllegalStateException("pass 过多（去抖未生效？）: " + summary);
+            }
+            return summary;
+        });
+    }
+
     /** 读文件尾部 256 KiB，返回最后一条包含 needle 的行。 */
-    private static String lastLineContaining(File f, String needle) {
-        String[] lines = tailLines(f, 256 * 1024);
+    private static String lastLineContaining(File f, String needle) {        String[] lines = tailLines(f, 256 * 1024);
         for (int i = lines.length - 1; i >= 0; i--) {
             if (lines[i].contains(needle)) {
                 return lines[i];
