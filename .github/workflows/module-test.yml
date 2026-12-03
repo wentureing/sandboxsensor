@@ -132,6 +132,13 @@ jobs:
           /tmp/got_patch_test
           /tmp/proc_spoof_test
 
+      # 缓存 pip（lizard 每次安装约 10-20s，缓存后接近 1s）
+      - name: Cache pip (lizard)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-lizard-${{ runner.os }}-v1
+
       # 复杂度度量（报告模式：先建立基线，后续批次按报告收紧阈值；不阻塞合并）
       - name: Static analysis — lizard (report only)
         working-directory: container
