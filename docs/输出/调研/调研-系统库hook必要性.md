@@ -73,7 +73,9 @@
 | `libandroid_runtime.so` | `libcTrace` 里 1 条记录（`who=libandroid_runtime.so`） | 中：部分 native API（如 `AssetManager`、`SystemProperties` 的 native 侧） |
 | `libandroidfw.so` | 未在 `libcTrace` 命中（via 场景未触发），但 `libhwui` 依赖它 | 待测：资源/Asset 读取 |
 
-**但注意**：`libjavacore` 单库 patch 会导致 via 崩（`fontDirectory`，见 `调查-G3导致via崩溃.md`）⇒
+**但注意**：`libjavacore` 单库 patch 曾在 2026-11-28 导致 via 崩（`fontDirectory`），
+**2026-12-03 实测已不再复现**（用户确认 via 正常），故已改为默认启用；旧结论归档于
+`../../archive/错误结论-2026-12/调查-G3导致via崩溃.md`（其「机制线索」仍是扩白名单的前置检查项）⇒
 价值最高 ≠ 现在可用；需要先解决"一致性集合"问题。
 
 ---
