@@ -169,13 +169,17 @@ jobs:
           sudo apt-get install -y -qq -o Dir::Cache::archives=$HOME/apt-cache cppcheck || true
           cppcheck --version || { echo "cppcheck 不可用，跳过"; exit 0; }
           echo "===== error/warning（限 80 行）====="
+          # returnDanglingLifetime：已人工核对 native-hook.cpp:1541 是 `return d;`（DIR*），
+          # cppcheck 行号错位误报（全仓无 `return xxx.c_str()`）。见 docs/输出/调研/调研-工具链基线-20261203.md
           cppcheck --enable=warning,performance --std=c++17 --inline-suppr \
             --suppress=missingIncludeSystem --suppress=unknownMacro \
+            --suppress=returnDanglingLifetime \
             --template='{file}:{line}: {severity}: {message} [{id}]' \
             core/hook/src/main/cpp 2>&1 | sort -u | head -80 || true
           echo "===== 汇总 ====="
           cppcheck --enable=warning,performance --std=c++17 --inline-suppr \
             --suppress=missingIncludeSystem --suppress=unknownMacro \
+            --suppress=returnDanglingLifetime \
             --template='{severity}' core/hook/src/main/cpp 2>&1 \
             | sort | uniq -c | sort -rn | head -10 || true
 
