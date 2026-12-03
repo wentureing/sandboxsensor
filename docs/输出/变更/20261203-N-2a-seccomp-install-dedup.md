@@ -90,7 +90,24 @@ git -C _ref/ShitJumpingVM revert <本批 sha>
 | 真机 | `suite=all` 106 项与 `probe-reports/c052fffb-clean` 逐项一致（ok=97/skip=7/fail=1 P28）；`H7.load_monitor=ok`、`applied=3 slots=29`、`applied=12`、`unrelocated=0`；零崩溃 |
 | 日志 | `seccomp-diag: filter installed (v92, TSYNC)` 等行格式不变；`H7` 的 `verdict=both` 不变 |
 
-## 不在本批（N-2a 第二段，需编译验证时才做）
+## 不在本批（N-2a 第二段，评估后判定 ROI 偏低）
 
-常量段抽取（`ScFilterNrs` + `sc_make_nrs`，148 行 → 约 30 行）要改动**指令数组里的标识符**
-（`s_kill` → `N.s_kill`，4×20 处），漏改只能靠编译器发现 —— 放在允许编译的批次做。
+常量段抽取（`ScFilterNrs` + `sc_make_nrs`）**暂缓**，原因：
+
+1. **四段常量并非完全相同** —— v92 的哨兵值用了不同基址：
+
+   | 版本 | 信号类哨兵 | 路径类哨兵 |
+   | --- | --- | --- |
+   | v72 / v89 / v91 | `0x3FFFFF10` … `0x3FFFFF17` | `0x3FFFFF00` … `0x3FFFFF06` |
+   | **v92** | `0x3FFFF2**1**0` … `0x3FFFF2**1**7` | `0x3FFFF2**0**0` … `0x3FFFF2**0**6` |
+
+   两者都是"不可能命中的 nr"（aarch64 最大 syscall 号约 500），**语义等价且不可观测**，
+   但代码里没有注释说明差异是有意还是笔误。要收敛必须把哨兵基址参数化。
+
+2. **省不下行数**：公共常量 15 行 × 4 = 60 行，抽成 helper 后若**不动指令数组**，每个函数仍需
+   15 行把结构体字段解构成原变量名（`const unsigned s_kill = K.s_kill;` …）⇒ 几乎不省；
+   要真省只能把数组里 80 处标识符改成 `K.s_kill`，改动面大、收益约 60 行。
+
+**结论**：本段的收益/风险比明显低于 N-2b（`sc_serve_notif` CCN 155 / 570 行），排在 N-2b 之后。
+届时一并决定"统一哨兵（需登记为等价偏差）"还是"哨兵参数化（保留差异）"。
+

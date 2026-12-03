@@ -151,6 +151,55 @@ jobs:
           echo "===== 汇总（NLOC / 平均 CCN / 重复率）====="
           lizard core/hook/src/main/cpp -l cpp 2>/dev/null | tail -25 || true
 
+      # 缓存 cppcheck 的 .deb（apt 无内置缓存，靠 Dir::Cache::archives 复用）
+      - name: Cache apt archives (cppcheck)
+        uses: actions/cache@v4
+        with:
+          path: ~/apt-cache
+          key: apt-cppcheck-${{ runner.os }}-v1
+
+      # C++ 静态分析（报告模式）：空指针/越界/未初始化/资源泄漏
+      - name: Static analysis — cppcheck (report only)
+        working-directory: container
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          mkdir -p ~/apt-cache
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq -o Dir::Cache::archives=$HOME/apt-cache cppcheck || true
+          cppcheck --version || { echo "cppcheck 不可用，跳过"; exit 0; }
+          echo "===== error/warning（限 80 行）====="
+          cppcheck --enable=warning,performance --std=c++17 --inline-suppr \
+            --suppress=missingIncludeSystem --suppress=unknownMacro \
+            --template='{file}:{line}: {severity}: {message} [{id}]' \
+            core/hook/src/main/cpp 2>&1 | sort -u | head -80 || true
+          echo "===== 汇总 ====="
+          cppcheck --enable=warning,performance --std=c++17 --inline-suppr \
+            --suppress=missingIncludeSystem --suppress=unknownMacro \
+            --template='{severity}' core/hook/src/main/cpp 2>&1 \
+            | sort | uniq -c | sort -rn | head -10 || true
+
+      # 缓存 npm（jscpd 全局安装）
+      - name: Cache npm (jscpd)
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-jscpd-${{ runner.os }}-v1
+
+      # 重复代码检测（报告模式）：抓"双份常量/复制粘贴实现"
+      - name: Duplicate code — jscpd (report only)
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          npm i -g jscpd --silent 2>/dev/null || true
+          command -v jscpd >/dev/null || { echo "jscpd 不可用，跳过"; exit 0; }
+          echo "===== C++（threshold 5%）====="
+          jscpd container/core/hook/src/main/cpp --min-tokens 60 --threshold 5 \
+            --reporters console --silent 2>&1 | tail -25 || true
+          echo "===== Kotlin（threshold 5%）====="
+          jscpd container/core --pattern '**/*.kt' --min-tokens 80 --threshold 5 \
+            --reporters console --silent 2>&1 | tail -25 || true
+
       - name: Verify "(deleted)" suffix length (evidence + regression guard)
         working-directory: sensor
         # 修复后（2026-11-27）这里是**守卫**：比较处必须用 kDeletedSuffixLen，常量必须由 sizeof 派生。
