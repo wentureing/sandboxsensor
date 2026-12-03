@@ -132,6 +132,18 @@ jobs:
           /tmp/got_patch_test
           /tmp/proc_spoof_test
 
+      # 复杂度度量（报告模式：先建立基线，后续批次按报告收紧阈值；不阻塞合并）
+      - name: Static analysis — lizard (report only)
+        working-directory: container
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          python3 -m pip install --quiet lizard 2>/dev/null || pip3 install --quiet lizard
+          echo "===== 超阈值函数（CCN>15 或 长度>100）====="
+          lizard core/hook/src/main/cpp -l cpp -C 15 -L 100 -w 2>/dev/null | tail -60 || true
+          echo "===== 汇总（NLOC / 平均 CCN / 重复率）====="
+          lizard core/hook/src/main/cpp -l cpp 2>/dev/null | tail -25 || true
+
       - name: Verify "(deleted)" suffix length (evidence + regression guard)
         working-directory: sensor
         # 修复后（2026-11-27）这里是**守卫**：比较处必须用 kDeletedSuffixLen，常量必须由 sizeof 派生。
