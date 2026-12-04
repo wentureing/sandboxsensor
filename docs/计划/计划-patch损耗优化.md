@@ -31,35 +31,33 @@
 
 ## 三、方案分层（四步，每步独立可回退）
 
-### F1：`dlinfo` 精确定位 + `g_patched_bases` 去重【核心】
+### F1：精确定位单库 + `g_patched_bases` 去重【核心】
+
+> **2026-12-03 步骤 0 实测修正**：`dlinfo` 在 bionic **不可用**
+> （NDK 不声明、`dlsym(RTLD_DEFAULT, "dlinfo")` 也取不到）⇒ 原"O(1) 定位"方案作废，
+> 改用 **`dl_iterate_phdr` 尾匹配**（当年 C 方案）。详见
+> `../输出/记录/记录-20261203-步骤0-dlinfo不可用与G3首次生效.md`。
 
 **改动**：三个 `hooked_*dlopen*` 入口，在 `real_*` 返回后：
 
 ```c
 void* h = real_dlopen(name, flags);
 if (h != nullptr) {
-    struct link_map* lm = nullptr;
-    if (dlinfo(h, RTLD_DI_LINKMAP, &lm) == 0 && lm != nullptr && lm->l_addr != 0) {
-        const uintptr_t base = reinterpret_cast<uintptr_t>(lm->l_addr);
-        if (!already_patched(base)) {   // g_patched_bases.count(base) == 0
-            patch_one_library(base, lm->l_name);   // 走 F2 的同步单库路径
-        }
-        // 已 patch → 什么都不做（**不请求 pass**）
-    } else {
-        request_patch_pass();           // dlinfo 失败 → 退回异步兜底
+    uintptr_t base = 0;
+    if (locate_by_tail_match(name, &base) && !g_patched_bases.count(base)) {
+        patch_one_library(base, name);   // F2 的同步单库路径
     }
+    // 找不到 / 已 patch → 不请求 pass（必要时退回 request_patch_pass 兜底）
 }
 ```
 
-**收益**：请求数 = **真实新增库数**（`late_libs_added` 同量级），P1 直接解决。
-**判据**：`late_passes ≤ 3`；`applied/slots` 不变。
+`locate_by_tail_match` 内部是一次 `dl_iterate_phdr` + 尾匹配（`dlpi_name` 以 `/name` 结尾），
+成本 ≈ 遍历几百 µs（**无 mprotect**，比全量 patch 便宜一个量级）。
 
-**风险**：
-| 风险 | 缓解 |
-| --- | --- |
-| bionic 的 `RTLD_DI_LINKMAP` 行为差异 | 先写一个最小验证（在 `hooked_dlopen` 里对 `libprobe.so` 打印 `lm->l_addr/l_name`，确认与 `dl_iterate_phdr` 的 `dlpi_addr` 一致） |
-| `lm->l_name` 可能为空（主程序） | `base == 0` 或 `name[0] == '\0'` → 跳过 |
-| `dlinfo` 在某些 linker 版本不可用 | 失败即退回 `request_patch_pass()`（行为等同现状，不倒退） |
+**收益**：请求数 = 真实新增库数；P1 解决。
+**判据**：`late_passes ≤ 3`；`applied`/`slots` 不变。
+**风险**：尾匹配对相对名（`libfoo.so`）需按 `/libfoo.so` 结尾匹配；`dlpi_name` 为空（主程序）跳过。
+
 
 ### F2：单库同步 patch（消除冷启动延迟）
 
@@ -101,6 +99,23 @@ if (h != nullptr) {
 4. 启动首趟（`nativeInit` 里的全量，保留 —— 那时还没有 `dlopen`）
 
 **收益**：`late_passes` ≈ 0（只剩补漏）。
+
+### F5：启动闸门（**最后一步，没有明确要求就暂不执行**）
+
+> **状态：仅登记，不实现。** 只有 F1–F4 落地后仍观察到"冷启动窗口"（即
+> `Application.onCreate` 时刻 patch 仍未完成）时才考虑；且需用户明确要求才动。
+
+**做法**（若将来要做）：
+- 在 `ApplicationOnCreateInvoker.invoke()` **之前**加一个**只阻塞 guest 主线程**的等待点：
+  轮询 `nativePatchIdle()`（只读 JNI），**超时 ≤ 2s 后放行并记日志**；
+- **禁止** `SIGSTOP` / cgroup：patch 线程与 guest 同进程，冻整个进程会把 patch 线程一起冻死 → 死锁。
+
+**前置（可零成本先做）**：只观测不阻塞 —— 在同一位置记一行
+`v150-patch-gate observe idle=? at onCreate`，用它判断 F2 之后是否还需要闸门。
+这一行可以并入 F2 的实现批次。
+
+**完整讨论**：`调研-冷启动冻结guest等待patch的可行性.md`。
+
 
 ## 四、实施顺序与验证矩阵
 
