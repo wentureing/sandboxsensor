@@ -44,21 +44,26 @@ Application 类名与 theme、四类组件（activity/service/provider/receiver�
 | 3 | `mainActivity` 回落 `activities.firstOrNull()` | 继承 `ApkParser` | 无 MAIN+LAUNCHER 的 APK（纯 service 包）也要有个"入口"，取第一个 activity |
 | 4 | `versionName` 默认 `"unknown"`、`versionCode` 默认 0 | 继承 `ApkParser` | 原 `parseApkDirect` 默认 `""` / 0；统一取 `ApkParser` 的语义（更明确） |
 | 5 | 同时收 `theme` 与 `authority` | **合并** | `ApkParser` 有 theme 无 authority，`parseApkDirect` 有 authority 无 theme；合并后两者都有 |
+| 6 | **空名字 / 空包名时原样返回** | **修正** | 上游两份实现在空名字时会拼出 `"pkg."` 这种垃圾值；合并时收口。无调用者受影响（`parseApkDirect` 自 2026-09-26 起没有调用者） |
 
 ## 约束与坑
 
-1. **依赖 Android 运行时**（`AssetManager` / `XmlPullParser`）⇒ **不能用 host JVM 单测**，
-   要么 Robolectric，要么真机。`core:apk` **当前没有任何测试依赖**（连 `testImplementation` 都没配）。
-2. `AssetManager` 用**反射构造**（`getDeclaredConstructor().newInstance()`）—— 隐藏 API，
+1. **依赖 Android 运行时**（`AssetManager` / `XmlResourceParser`）⇒ XML 解析部分**不能用 host JVM 单测**。
+   已有测试只覆盖**纯逻辑** `resolveComponentName`（`ApkManifestExtractorTest`，7 个用例）。
+   XML 解析要 Robolectric + fixture APK，见「约束与坑」6。
+2. **`parse` 的参数类型必须是 `XmlResourceParser`**，不能写成 `XmlPullParser` ——
+   `getAttributeResourceValue` 是 `AttributeSet` 的方法，只有前者同时继承两者。
+   写成后者会 `Unresolved reference`（2026-12-04 实际踩过，CI `compile-app` 报错）。
+3. `AssetManager` 用**反射构造**（`getDeclaredConstructor().newInstance()`）—— 隐藏 API，
    依赖 `@Suppress("DiscouragedPrivateApi")`，Android 大版本升级时需复核。
-3. **必须 `finally` 关闭** `parser` 与 `assetManager`，否则泄漏 fd（每次解析一个 APK）。
-4. `getAttributeResourceValue(ANDROID_NS, "theme", 0)` 返回的是**资源 ID**，不是字符串；
+4. **必须 `finally` 关闭** `parser` 与 `assetManager`，否则泄漏 fd（每次解析一个 APK）。
+5. `getAttributeResourceValue(ANDROID_NS, "theme", 0)` 返回的是**资源 ID**，不是字符串；
    在**没有 Resources 上下文**的地方无法解析成实际主题，只能原样带出（这是 `parseApkDirect` 的原行为）。
-5. `provider` 的 `authority` 用 `getAttributeValue(null, "authorities")`（**无 namespace**），
+6. `provider` 的 `authority` 用 `getAttributeValue(null, "authorities")`（**无 namespace**），
    `android:authorities` 与 `authorities` 两种写法都要靠不带 namespace 才读到。
-6. **尚未与 `ApkParser` 合并**：`ApkParser.parseApkManifestDirect`（155 NLOC / CCN 33）里还有一份
+7. **尚未与 `ApkParser` 合并**：`ApkParser.parseApkManifestDirect`（155 NLOC / CCN 33）里还有一份
    等价的 XML 循环（差异：它的 `ApkInfo` 还要 `nativeLibs` / `is64Bit` / `apkSizeBytes`）。
-   合并前提是**先给 `core:apk` 配 Robolectric 测试**（当前零测试，改 `ApkParser` 等于裸奔）。
-   计划见 `计划-重构阶段任务总表.md` 的 R2′-3c（待建）。
-7. **`PackageManagerProxy.parseApkDirect` 当前无调用者**（2026-09-26 `7247831` 起）；
+   合并前提是**XML 解析要有 Robolectric 测试 + fixture APK**（现在只有纯逻辑测试）。
+   计划见 `计划-重构阶段任务总表.md` 的 R2′-3c。
+8. **`PackageManagerProxy.parseApkDirect` 当前无调用者**（2026-09-26 `7247831` 起）；
    本模块抽取的是它的"解析段"，函数本身作为「从 APK 重建 packageInfo」的兜底保留。
