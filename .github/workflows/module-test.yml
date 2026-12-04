@@ -344,7 +344,12 @@ jobs:
         # 2026-11-26：补 :core:common —— 日志/诊断相关的单测（DiagChannel / DiagOutput /
         # CheckResult / DiagnosticsRouter）全在这个模块，之前不在 matrix 里，
         # 传 modules=":core:common" 只会让三个 job 的测试步骤全部 skip 而**假绿**。
-        module: [":core:common", ":core:virtualization", ":core:hook", ":core:sandbox"]
+        # 2026-12-04：补 :core:apk / :core:binder —— R2′-3a 给 binder 加了 core:apk 依赖后，
+        # 这两模块的 Kotlin 编译错误**只有 compile-app 能抓到**（matrix 里没有它们，
+        # 传 modules=":core:apk :core:binder" 会让 4 个 job 全部 skip 而假绿）。
+        # 同时补 :core:model（2 个 test）与 :core:framework（3 个 test）—— 它们有测试却从未在 matrix 里跑过。
+        # 未补：:core:designsystem（纯主题，无 test）、:core:services（无 test，编译由 compile-app 覆盖）。
+        module: [":core:common", ":core:virtualization", ":core:hook", ":core:sandbox", ":core:apk", ":core:binder", ":core:model", ":core:framework"]
 
     steps:
       - name: Checkout container source
