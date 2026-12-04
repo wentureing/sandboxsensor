@@ -118,6 +118,9 @@ jobs:
             "$CORE/proc_spoof.cpp" "$CORE/path_spoof.cpp" "$CORE/path_rules.cpp" \
             "$CORE/path_pattern.cpp" "$TEST/proc_spoof_test.cpp" \
             -o /tmp/proc_spoof_test
+          # 库名匹配（F1+F2）：basename 四形态 / 尾匹配
+          g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
+            "$CORE/lib_name.cpp" "$TEST/lib_name_test.cpp" -o /tmp/lib_name_test
 
       - name: Run golden vectors (path / pattern / spoof / lib-filter)
         working-directory: container
@@ -131,6 +134,7 @@ jobs:
           /tmp/diag_ring_test
           /tmp/got_patch_test
           /tmp/proc_spoof_test
+          /tmp/lib_name_test
 
       # 缓存 pip（lizard 每次安装约 10-20s，缓存后接近 1s）
       - name: Cache pip (lizard)
