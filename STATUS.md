@@ -1,22 +1,30 @@
 # 项目状态（STATUS）
 
-> 最后更新：**2026-12-01 深夜**（容器 `baseline-v150` = `9945ea1`：A 修崩溃 + `core/diag_ring` 三处迁移 + **R2-6 `core/got_patch`**；
-> 探针 `7f46179`（等待判据 + 假 ok 修复）；设备已装 versionCode **178**；
-> 真机 `lm=1`：**105 项 ok=97 / skipped=7 / fail=1(P28)**、`applied=3 slots=29`、`patch syms applied=12`、**`unrelocated=0`**、零崩溃；
-> 见 `docs/输出/记录/记录-20261201-R2-6真机验证.md`、`记录-20261201-三配置探针与via离线列表反馈.md`）
+> 最后更新：**2026-12-04**（容器 `baseline-v150` = **`59702e3`**：G3 回退 + **F1+F2 同步单库 patch** + `N-2a` seccomp 安装段收敛 + `state.h`；
+> 真机 versionCode **193**；探针 `da040d4`（107 项）；
+> 真机（重启后）：**106 项 ok=97 / skipped=7 / fail=2(P28 预期、H8)**、`sync_patch=9~10`、`sync_slow=0`、`applied=2~3 slots=17~29`；
+> **G3（`libAllow=libjavacore`）已默认关闭**，实验保留在容器分支 `feature/g3-libjavacore`；
+> 见 `docs/输出/记录/记录-20261204-F1F2首测-sync生效但native缺失.md`、`docs/架构/架构-首次启动异常.md`）
 > 本文件只回答「当前状态」。文档怎么找见 `docs/README.md`；
 > **历史事实/边界**见 `docs/输出/记录/记录-STATUS20261125-归档.md`；
-> **被推翻的结论**见 `docs/archive/错误结论-2026-11/`（引用任何结论前先对照一遍）。
+> **被推翻的结论**见 `docs/archive/`（引用任何结论前先对照一遍）。
 
 ---
 
 ## 0. 一句话现状
 
-**native GOT patch 的崩溃已修复**（A：`d_ptr` 未重定位 → `p < base ? p + base` + 256MB 窗口校验），
-探针在 `lm=1` 下**零崩溃跑完 105 项**（ok=100 / skip=4 / fail=1=P28 预期），`applied=3 slots=29`，
-`X1` 跨客启动与 `X2` 打开 bing 双 ok 且**页面完整渲染**（截图证据）。
-**当前主线转向 native 职责分割（R2）**：把 `native-hook.cpp` 里的纯逻辑继续下沉到 `core/*`，
-JNI 导出与 hook 入口不动。
+**patch 系统已从"异步 + 全量"改为"`dlopen` 返回点同步 patch 单库"**（F1+F2）：
+`sync_patch=9~10`、`sync_slow=0`（单库均 <5ms）、探针 106 项 `ok=97`。
+**但 `late_passes` 仍 19~34** —— 因为非 ELF 路径（`.dex/.oat`）的 `dlopen` 会尾匹配失败并各投一趟异步（待 **F3**）。
+
+**G3（patch `libjavacore`）已回退**：它让 Java 层 I/O 也被翻译（`J26/J27` 转 ok），
+但引入 **via 首页不加载** 与 **via 无法用返回键退出** 两个缺陷，且冷启动 patch 窗口更长。
+实验保留在容器分支 `feature/g3-libjavacore`。
+
+**首次启动异常**是当前最重要的测试方法学风险：干净安装后**第一次**启动可能卡死或缺 native 项，**重启即恢复**
+（见 `docs/架构/架构-首次启动异常.md`）⇒ 干净安装基线必须跑两次取第二次。
+
+**下一步**：F3（非 ELF 后缀 skip）→ `late_passes` 降到个位数；然后回到 native 重构主线（R2 剩余 / R1 启动链）。
 
 ## 0.1 2026-12-01 结果（A 合入 + 两处 ring 迁移）
 

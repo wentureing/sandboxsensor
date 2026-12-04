@@ -29,6 +29,7 @@
 | **via 主页（B 态 + `content`）** | ✅ **生效** | 干净安装后生成 `homepage2.html`(6349)/`homepage.css`(5661)/`features`(751)，截图正常 |
 | **via 离线页面列表** | ❌ **未解决（via 侧）** | 文件保存成功（616 KB 落 `external_data/files/offline/`）但列表为空；`applied=0` 属正常、WebView 写在 isolated 进程。见 `../输出/调研/结论-干净安装后离线保存异常的定位.md` |
 | **native GOT patch 覆盖范围** | ⚠️ **默认只覆盖 app 库 + 加载入口两符号** | `openDiag=0` + `LibAllowDefaults` 空 ⇒ 其它系统库不 patch；加载监视 M1/M2 例外：`libdl.__loader_android_dlopen_ext` + `libart.android_dlopen_ext` |
+| **patch 时机（F1+F2，2026-12-04）** | ✅ **`dlopen` 返回点同步 patch 单库** | 尾匹配定位 + `try_lock`（拿不到锁退化异步）；`sync_patch=9~10`、`sync_slow=0`（单库 <5ms）。**`late_passes` 仍 19~34** —— 非 ELF 路径（`.dex/.oat`）尾匹配失败后各投一趟异步，待 **F3**（非 ELF 后缀 skip）。见 `计划-patch损耗优化.md`、`代码镜像/core/hook/cpp/seccomp.md` |
 | **GOT patch 崩溃（`d_ptr` 未重定位）** | ✅ **已修（A）** | `p < base → p + base` 归一化 + 256MB 窗口校验 + `patch skip: unrelocated` 诊断；真机 `unrelocated=0`（是修对而非跳过），探针零崩溃。见 `../输出/记录/记录-20261130-A-B双路线真机对照.md` |
 | **GOT patch 纯逻辑已下沉 `core/got_patch`** | ✅ **R2-6（`9945ea1`）** | `fix_dyn_ptr` / `ptr_in_window` / `parse_dynamic` 可 host 测（G1–G7）；合并原 `ns_fix_dyn_ptr` + `ns_dyn_ptr_ok` + `rebase_ptr` 三份等价实现；**执行层（mprotect/写 GOT/屏障）仍留 native-hook**；遍历段待 R2-6b。见 `../代码镜像/core/hook/cpp/core/got_patch.md` |
 | **`.rela.dyn`（`DT_RELA`）遍历** | ✅ **已补（`04df55c` 起）** | `hook-syms.log` 增 `jmprel=<n> rela_dyn=<n>`；与 `DT_JMPREL` 共用打槽逻辑 |

@@ -5,24 +5,25 @@
 
 ---
 
-## 一、当前在办（**2026-12-01 更新**）
+## 一、当前在办（**2026-12-04 更新**）
 
-> **唯一主线：native 职责分割（R2）** —— 见 `计划-重构阶段任务总表.md` §二 R2。
-> 前提已解决：native GOT patch 崩溃由 A（`d_ptr` 归一化）修好，探针 `lm=1` 下 105 项 ok=100、零崩溃、X1/X2 双 ok
-> （`../输出/记录/记录-20261201-lm1全绿与X2渲染.md`）。
+> **当前主线：减少 patch 损耗（F1+F2 已完成，F3 待做）** —— 见 `计划-patch损耗优化.md`。
+> 背景：patch 曾是"异步 + 全量"（`late_passes=19~34` 而 `late_libs_added` 只有 2~3），
+> 已改为 **`dlopen` 返回点同步 patch 单库**（`sync_patch=9~10`、`sync_slow=0`）。
 > **与下面旧行冲突时以本节为准**（旧行保留作历史）。
 
 | 优先 | 事项 | 状态 | 文档 |
 | --- | --- | --- | --- |
-| **★ 当前主线** | **R2 native 纯逻辑下沉** | 🔄 进行中：R2-0/R2-1/R2-4 ✅；R2-5 部分（v148+FsRecord）；R2-2/3/6 待做 | **`计划-重构阶段任务总表.md`** §二 R2 |
-| **R2 下一刀** | `JavaIoRecord` → `OverwriteRing`（保留 `g_java_io_recent_mu`，`#seq op err= flags= path` 文本不变） | 📋 待做（探针侧可运行时验证） | `../代码镜像/core/hook/cpp/core/diag_ring.md` §迁移进度 |
-| P1 | `core/proc_spoof`（`/proc/self` spoof 内容 711 行） | 📋 待做 | 重构总表 R2-2 |
-| P1 | `core/got_patch`（`patch_library_got` 引擎，A 的边界） | 📋 待做 | 重构总表 R2-6 |
-| P2 | 清理型 S1：`BIND_TIMEOUT_MS` 改名 / GMS 包名收敛 / `splitTabs` → `test_util.h` | 📋 待做（零行为变化） | `../输出/调研/调研-重复定义与代码膨胀-20261130.md` |
-| P3 | JNI 瘦身：`core/jni_util.h` + 导出体抽 `ns_impl_*` | 📋 待做（用户判"危害编码与测试"） | — |
-| ✅ 完成 | GAP-2 `.rela.dyn` 遍历 / GAP-1′ 屏障评估 | 已落地/已否决（非必需） | 本文件 §四 + `../现状/README.md` |
-| ✅ 完成 | 嵌合 M1/M2 加载监视（`libart.android_dlopen_ext` / `libdl.__loader_android_dlopen_ext`） | 已生效（`applied=2→3`、`slots=17→29`） | `../设计/设计-嵌合方案v2-联网核实后完善.md` |
-| ✅ 完成 | B1 诊断路径豁免 / G1 缺节补默认 / G2 落文件 / G3 `rules=`+`diag_no_xlat=` | 已真机验证 | `../输出/变更/20261128-分层开关与日志配置计划.md` §十一 |
+| **★ 当前主线** | **F3：非 ELF 后缀 skip**（`.dex/.oat/.vdex/.apk/.art` 不投异步） | 📋 **待做**（`late_passes` 19→个位数） | `计划-patch损耗优化.md` §F3 |
+| ✅ 完成 | **F1+F2：同步单库 patch**（尾匹配 + `try_lock`） | 已真机验证：`sync_patch=9~10`、`sync_slow=0`、106 项 ok=97 | `变更-20261204-F1F2-sync-patch-single-lib.md` |
+| ⚠️ 已回退 | **G3（`libAllow=libjavacore`）** | 引入 via 首页不加载 + 返回键无法退出 ⇒ 默认关闭，保留分支 `feature/g3-libjavacore` | `记录-20261203-G3启用后的行为偏移.md` |
+| P1 | **探针加固**：首次启动缺 native 项（`awaitLibprobePatched` 超时） | 📋 待做 | `架构-首次启动异常.md` |
+| P1 | **P0 缺陷**：槽位路由（多 guest 时新 guest 起不来）+ 对外启动拦不住 | 📋 待做 | `记录-20261203-槽位与路由缺陷.md` |
+| P2 | **native 重构 R2 剩余**：R2-2 ✅、R2-6/6b ✅；剩 R2-3（seccomp 归因，实际可搬仅 ~150 行）、R2-7（JNI 动态注册） | 🔄 部分完成 | `计划-重构阶段任务总表.md` §二 |
+| P3 | 清理型 S1：`BIND_TIMEOUT_MS` 改名 / GMS 包名收敛 / `splitTabs` → `test_util.h` | 📋 待做（零行为变化） | `../输出/调研/调研-重复定义与代码膨胀-20261130.md` |
+| ✅ 完成 | R2-0/R2-1/R2-4/R2-5/R2-6/R2-6b/R2-2（`core/*` 下沉） | 已落地 | `计划-重构阶段任务总表.md` |
+| ✅ 完成 | `diag_ring` 三处迁移（v148/FsRecord/JavaIo） | 已落地 | `../代码镜像/core/hook/cpp/core/diag_ring.md` §迁移进度 |
+| ✅ 完成 | 嵌合 M1/M2 加载监视 | 已生效 | `../设计/设计-嵌合方案v2-联网核实后完善.md` |
 | ✅ 完成 | `[层级档位]` `bare/isolate/content/full` + `TIER_SET/LIST` | 已真机验证（`mark.via=content`） | `../设计/设计-白名单分级与hook生效矩阵.md` |
 | ✅ 完成 | `hook-syms.log` 符号级诊断 | 已真机验证 | `../输出/调研/结论-探针N03-N09是测试早于延迟patch.md` |
 | ⏸ 暂停 | **目标①的离线列表**：已定位为 via 侧逻辑（文件保存成功、`applied=0` 正常），用户决定暂停深挖 | 暂停 | `../输出/调研/结论-干净安装后离线保存异常的定位.md` |
