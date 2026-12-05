@@ -35,6 +35,7 @@ public class ProbeActivity extends Activity {
         // docs/输出/调研/调查-探针nCreateProxy崩溃的根本原因.md
 
         new Thread(() -> {
+            Report.setEntry("activity");
             JSONObject payload;
             try {
                 payload = new ProbeRunner(this).run();
@@ -43,7 +44,7 @@ public class ProbeActivity extends Activity {
                 payload = new JSONObject();
                 Report.putFatal(payload, t);
             }
-            Report.flush(this, payload);
+            Report.flush(this, payload, "activity");
             runOnUiThread(() -> {
                 try {
                     finish();
@@ -68,3 +69,5 @@ public class ProbeActivity extends Activity {
         }
     }
 }
+
+

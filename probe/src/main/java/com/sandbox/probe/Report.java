@@ -167,6 +167,8 @@ public final class Report {
             // 排查 getPackageName() 仍返回宿主：区分"mBase 被重置"(A) 与"ctx 不是那个被 wrap 的实例"(B)
             o.put("ctxClass", ctx.getClass().getName());
             o.put("ctxIdentity", System.identityHashCode(ctx));
+            // 报告来自哪个入口：provider / activity / uitest。见 flush(ctx, payload, entry)。
+            o.put("entry", currentEntry());
             try {
                 android.content.Context bc = (ctx instanceof android.content.ContextWrapper)
                         ? ((android.content.ContextWrapper) ctx).getBaseContext() : null;
@@ -228,16 +230,38 @@ public final class Report {
         }
     }
 
-    /** 输出报告：内部文件 + 外部文件 + 分块 base64 logcat。 */
-    public static void flush(Context ctx, JSONObject payload) {
+    /** 当前报告由哪个入口产生（由 [flush] 记录，线程安全）。 */
+    private static volatile String sEntry = "unknown";
+
+    public static void setEntry(String entry) {
+        sEntry = entry == null ? "unknown" : entry;
+    }
+
+    public static String currentEntry() {
+        return sEntry;
+    }
+
+    /**
+     * 输出报告：内部文件 + 外部文件 + 分块 base64 logcat。
+     *
+     * [entry] 区分入口：`"provider"` 写 `probe-report-provider.json`，
+     * 其它（`"activity"`）写 `probe-report.json`。
+     * **两个入口必须分开写** —— 它们拿到的 `ctx` 不同（Provider 是 Application，
+     * Activity 是 Activity），`getPackageName()` 结果可能不同；
+     * 之前共用一个文件导致"报告来源不明"（2026-12-05 排查 `getPackageName` 时踩过）。
+     */
+    public static void flush(Context ctx, JSONObject payload, String entry) {
+        setEntry(entry);
         String json = payload.toString();
+        boolean isProvider = "provider".equals(entry);
+        String fileName = isProvider ? "probe-report-provider.json" : "probe-report.json";
 
         try {
-            File f = new File(ctx.getFilesDir(), "probe-report.json");
+            File f = new File(ctx.getFilesDir(), fileName);
             try (FileOutputStream fos = new FileOutputStream(f)) {
                 fos.write(json.getBytes(StandardCharsets.UTF_8));
             }
-            Log.i(TAG, "FILE " + f.getAbsolutePath() + " bytes=" + json.length());
+            Log.i(TAG, "FILE " + f.getAbsolutePath() + " bytes=" + json.length() + " entry=" + entry);
         } catch (Throwable t) {
             Log.w(TAG, "file write failed: " + t);
         }
@@ -254,11 +278,11 @@ public final class Report {
                 if (!ext.exists()) {
                     ext.mkdirs();
                 }
-                File ef = new File(ext, "probe-report.json");
+                File ef = new File(ext, fileName);
                 try (FileOutputStream fos = new FileOutputStream(ef)) {
                     fos.write(json.getBytes(StandardCharsets.UTF_8));
                 }
-                Log.i(TAG, "FILE_EXT " + ef.getAbsolutePath() + " bytes=" + json.length());
+                Log.i(TAG, "FILE_EXT " + ef.getAbsolutePath() + " bytes=" + json.length() + " entry=" + entry);
             } else {
                 Log.i(TAG, "FILE_EXT null (getExternalFilesDir returned null)");
             }

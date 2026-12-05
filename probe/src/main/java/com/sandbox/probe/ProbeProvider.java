@@ -43,9 +43,10 @@ public class ProbeProvider extends ContentProvider {
 
         // 2) 后台线程跑全量探针：不依赖 Activity
         new Thread(() -> {
+            Report.setEntry("provider");
             try {
                 JSONObject payload = new ProbeRunner(ctx).run();
-                Report.flush(ctx, payload);
+                Report.flush(ctx, payload, "provider");
             } catch (Throwable t) {
                 Log.e(TAG, "fatal in ProbeRunner(provider entry)", t);
             }
@@ -85,3 +86,5 @@ public class ProbeProvider extends ContentProvider {
         return null;
     }
 }
+
+

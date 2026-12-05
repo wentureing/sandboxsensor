@@ -85,6 +85,7 @@ public class UiTestActivity extends Activity {
         // 导致 J01/P09 等数据拿不到（实测 PROBE 分块 = 0）。
         // 这里后台跑一次 ProbeRunner，报告仍走 logcat(tag=PROBE) + 文件双通道。
         new Thread(() -> {
+            Report.setEntry("uitest");
             JSONObject payload;
             try {
                 payload = new ProbeRunner(this).run();
@@ -93,7 +94,7 @@ public class UiTestActivity extends Activity {
                 payload = new JSONObject();
                 Report.putFatal(payload, t);
             }
-            Report.flush(this, payload);
+            Report.flush(this, payload, "uitest");
         }, "probe-runner").start();
     }
 
@@ -103,3 +104,5 @@ public class UiTestActivity extends Activity {
         super.onDestroy();
     }
 }
+
+
