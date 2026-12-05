@@ -95,6 +95,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Report.env() 用 BuildConfig.APPLICATION_ID 作"期望包名"（不依赖被测的 getPackageName）。
+    // AGP 8 起 buildConfig 默认关闭，不开就 `cannot find symbol: BuildConfig`（2026-12-04 踩过）。
+    buildFeatures {
+        buildConfig = true
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = false
