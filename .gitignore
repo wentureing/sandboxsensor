@@ -54,3 +54,9 @@ docs/diagrams/*.png
 docs/diagrams/*.svg
 docs/diagrams/*.pdf
 docs/diagrams/*.gv.pdf
+
+# ---- 证据快照（2026-12-04）----
+# evidence/ 放「要长期追踪的真机证据」：每个 guest 实例一个压缩包（实测 30KB/实例，含 27 项）
+# 中间文件（.b64 / 解包目录）不入库
+evidence/*.b64
+evidence/*/
