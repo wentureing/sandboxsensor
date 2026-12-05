@@ -56,7 +56,6 @@ docs/diagrams/*.pdf
 docs/diagrams/*.gv.pdf
 
 # ---- 证据快照（2026-12-04）----
-# evidence/ 放「要长期追踪的真机证据」：每个 guest 实例一个压缩包（实测 30KB/实例，含 27 项）
-# 中间文件（.b64 / 解包目录）不入库
-evidence/*.b64
-evidence/*/
+# **脚本入库，数据不入库**（用户 2026-12-04 明确）：
+#   tools/probe/fetch-instance.ps1 入库；evidence/ 下的抓取结果（.tgz）只是本机临时证据，不入库
+evidence/

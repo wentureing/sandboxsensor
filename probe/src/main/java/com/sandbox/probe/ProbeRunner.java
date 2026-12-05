@@ -81,6 +81,7 @@ public final class ProbeRunner {
         root.put("suite", suite.name());
         root.put("mode", detectMode());
         root.put("packageName", pkg);
+        root.put("env", Report.env(ctx));   // 环境快照：探针看到的 vs 期望的（判据在外部脚本）
         root.put("timeline", Report.timeline());
         root.put("provider", Report.providerEntries());
         root.put("webext", Report.webextEntries());

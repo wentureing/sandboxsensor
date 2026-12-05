@@ -148,6 +148,76 @@ public final class Report {
         }
     }
 
+    /**
+     * 环境快照：**探针只报事实**，"这个结果能不能用来判结论"由外部脚本决定。
+     *
+     * 关键字段 `identityReady`：`getPackageName()` 是否已经换成探针自己的包名。
+     * 早期窗口里它可能还是**宿主**包名（容器还没替换），此时所有"拼路径"的项
+     * （J26/J27、N03–N09、N13–N15）测的其实是宿主目录 → 会给出**假 ok**。
+     * 这是"结果明确"的判定，所以放在探针里。
+     */
+    public static JSONObject env(Context ctx) {
+        JSONObject o = new JSONObject();
+        try {
+            String got = ctx.getPackageName();
+            String want = BuildConfig.APPLICATION_ID;
+            o.put("packageName", got);
+            o.put("expectedPackage", want);
+            o.put("identityReady", want.equals(got));
+            o.put("dataDir", String.valueOf(ctx.getDataDir()));
+            o.put("filesDir", String.valueOf(ctx.getFilesDir()));
+            o.put("cacheDir", String.valueOf(ctx.getCacheDir()));
+            o.put("processName", currentProcessName());
+            o.put("uid", Process.myUid());
+            o.put("pid", Process.myPid());
+            o.put("uptimeMs", SystemClock.uptimeMillis());
+            o.put("props", propsSnapshot());
+        } catch (Throwable t) {
+            try {
+                o.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
+            } catch (Throwable ignored) {
+            }
+        }
+        return o;
+    }
+
+    /**
+     * 读 `debug.nextvm.*` / `debug.probe.suite` 的当前值（走反射 SystemProperties，不 exec getprop）。
+     * 空串表示未设置。用于让每份报告自带"当时什么配置"。
+     */
+    private static JSONObject propsSnapshot() {
+        JSONObject p = new JSONObject();
+        String[] keys = {
+                "debug.nextvm.javaIo",
+                "debug.nextvm.javaIoTranslate",
+                "debug.nextvm.libAllow",
+                "debug.nextvm.symAllow",
+                "debug.nextvm.pkgAllow",
+                "debug.nextvm.openDiag",
+                "debug.nextvm.loadMonitor",
+                "debug.nextvm.secNeoProbe",
+                "debug.probe.suite",
+        };
+        for (String k : keys) {
+            try {
+                p.put(k, sysProp(k));
+            } catch (Throwable ignored) {
+            }
+        }
+        return p;
+    }
+
+    private static String sysProp(String key) {
+        try {
+            Class<?> cls = Class.forName("android.os.SystemProperties");
+            java.lang.reflect.Method m = cls.getDeclaredMethod("get", String.class);
+            Object v = m.invoke(null, key);
+            return v == null ? "" : v.toString();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     /** 输出报告：内部文件 + 外部文件 + 分块 base64 logcat。 */
     public static void flush(Context ctx, JSONObject payload) {
         String json = payload.toString();
