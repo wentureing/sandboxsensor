@@ -74,6 +74,7 @@ public final class ProbeRunner {
         probeDiagWriteSafe();   // H6：诊断路径豁免是否生效
         probeLoadMonitor();     // H7：加载监视与 .init_array 时序量化
         probePatchPasses();     // H8：patch pass 次数与空跑率（验去抖）
+        probeNotification();    // P29：通知链路（验容器 NotifPolicy 的 forward / block）
         probeDiag();
 
         JSONObject root = new JSONObject();
@@ -1111,6 +1112,68 @@ public final class ProbeRunner {
                 throw new IllegalStateException("pass 过多（去抖未生效？）: " + summary);
             }
             return summary;
+        });
+    }
+
+    /**
+     * P29：通知链路。发一条最小通知并自查是否进入系统通知栏。
+     *
+     * 探针**不判断对错**（对错取决于容器当前配置）：只记录
+     * ① `notify` 是否抛异常 ② `getActiveNotifications` 里能否读到 ③ 渠道是否建得起来。
+     * 判据在外部脚本，配合 `service_policy.conf` 的当前值看：
+     *   - policy=forward ⇒ active=true
+     *   - policy=block   ⇒ 代理本地答 true（不抛），但通知栏里没有 ⇒ active=false
+     */
+    private void probeNotification() {
+        put("P29", "notification", "post_and_readback", () -> {
+            android.app.NotificationManager nm = (android.app.NotificationManager)
+                    ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return "nm=null";
+            }
+            final String chId = "probe_ch";
+            boolean chOk = true;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                try {
+                    nm.createNotificationChannel(new android.app.NotificationChannel(
+                            chId, "probe", android.app.NotificationManager.IMPORTANCE_LOW));
+                } catch (Throwable t) {
+                    chOk = false;
+                }
+            }
+            final int id = 1001;
+            String notifyRes;
+            try {
+                android.app.Notification n = new android.app.Notification.Builder(ctx, chId)
+                        .setSmallIcon(android.R.drawable.ic_dialog_info)
+                        .setContentTitle("probe")
+                        .setContentText("notif test")
+                        .build();
+                nm.notify(id, n);
+                notifyRes = "ok";
+            } catch (Throwable t) {
+                notifyRes = "THREW:" + t.getClass().getSimpleName();
+            }
+            String readback;
+            boolean active = false;
+            try {
+                android.service.notification.StatusBarNotification[] arr = nm.getActiveNotifications();
+                if (arr != null) {
+                    for (android.service.notification.StatusBarNotification s : arr) {
+                        if (s != null && s.getId() == id) {
+                            active = true;
+                        }
+                    }
+                }
+                readback = "active=" + active + " total=" + (arr == null ? -1 : arr.length);
+            } catch (Throwable t) {
+                readback = "THREW:" + t.getClass().getSimpleName();
+            }
+            try {
+                nm.cancel(id);
+            } catch (Throwable ignored) {
+            }
+            return "notify=" + notifyRes + " " + readback + " ch=" + chOk;
         });
     }
 

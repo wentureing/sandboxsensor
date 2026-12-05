@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- P29 需要发一条最小通知来验证容器的 NotifPolicy（forward / block）。
+         Android 13+ 的 notify() 与 getActiveNotifications() 都需要它。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!--
       探针 APK：无 UI 交互需求，启动即跑全部探针，通过 logcat(tag=PROBE) 输出报告。
       刻意不引入任何第三方依赖（含 androidx），以保证「直接安装」与「作为 guest 导入容器」
