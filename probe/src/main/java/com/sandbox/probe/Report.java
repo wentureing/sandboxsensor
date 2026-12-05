@@ -164,6 +164,16 @@ public final class Report {
             o.put("packageName", got);
             o.put("expectedPackage", want);
             o.put("identityReady", want.equals(got));
+            // 排查 getPackageName() 仍返回宿主：区分"mBase 被重置"(A) 与"ctx 不是那个被 wrap 的实例"(B)
+            o.put("ctxClass", ctx.getClass().getName());
+            o.put("ctxIdentity", System.identityHashCode(ctx));
+            try {
+                android.content.Context bc = (ctx instanceof android.content.ContextWrapper)
+                        ? ((android.content.ContextWrapper) ctx).getBaseContext() : null;
+                o.put("baseContextClass", bc == null ? "null" : bc.getClass().getName());
+                o.put("baseContextIdentity", bc == null ? -1 : System.identityHashCode(bc));
+            } catch (Throwable ignored) {
+            }
             o.put("dataDir", String.valueOf(ctx.getDataDir()));
             o.put("filesDir", String.valueOf(ctx.getFilesDir()));
             o.put("cacheDir", String.valueOf(ctx.getCacheDir()));
