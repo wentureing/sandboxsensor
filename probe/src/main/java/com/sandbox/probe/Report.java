@@ -169,6 +169,10 @@ public final class Report {
             o.put("ctxIdentity", System.identityHashCode(ctx));
             // 报告来自哪个入口：provider / activity / uitest。见 flush(ctx, payload, entry)。
             o.put("entry", currentEntry());
+            JSONObject appId = consumeAppIdentity();
+            if (appId != null) {
+                o.put("app", appId);
+            }
             try {
                 android.content.Context bc = (ctx instanceof android.content.ContextWrapper)
                         ? ((android.content.ContextWrapper) ctx).getBaseContext() : null;
@@ -230,15 +234,52 @@ public final class Report {
         }
     }
 
-    /** 当前报告由哪个入口产生（由 [flush] 记录，线程安全）。 */
-    private static volatile String sEntry = "unknown";
+    /**
+     * 记录"当前哪个入口在跑"，供 [env] 打 `entry` 字段。
+     *
+     * **必须按入口分别持有**：Provider 与 Activity 是两个线程、两个 ctx；
+     * 早期用单个静态字段，后跑的入口会覆盖先跑的，导致 `entry` 与实际不符。
+     */
+    private static final ThreadLocal<String> sEntry = new ThreadLocal<>();
 
     public static void setEntry(String entry) {
-        sEntry = entry == null ? "unknown" : entry;
+        sEntry.set(entry == null ? "unknown" : entry);
     }
 
     public static String currentEntry() {
-        return sEntry;
+        String v = sEntry.get();
+        return v == null ? "unknown" : v;
+    }
+
+    /**
+     * 记录 `Application.onCreate` 时刻看到的身份（供 [env] 的 `app` 字段）。
+     *
+     * 这是唯一能验证"`Application.mBase` 是否已在 `Application.onCreate` 之前 wrap"的点：
+     * Provider / Activity 的 `getPackageName()` 走它们自己的 ctx，与 `Application.mBase` 无关。
+     */
+    private static volatile JSONObject sAppIdentity;
+
+    public static void appIdentity(android.app.Application app) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("packageName", app.getPackageName());
+            android.content.Context base = app.getBaseContext();
+            o.put("baseContextClass", base == null ? "null" : base.getClass().getName());
+            o.put("identity", System.identityHashCode(app));
+            o.put("thread", Thread.currentThread().getName());
+            sAppIdentity = o;
+        } catch (Throwable t) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
+                sAppIdentity = o;
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    public static JSONObject consumeAppIdentity() {
+        return sAppIdentity;
     }
 
     /**

@@ -22,5 +22,8 @@ public class ProbeApplication extends Application {
     public void onCreate() {
         super.onCreate();
         Report.mark("Application.onCreate");
+        // 验证 Application.mBase 是否已在本回调之前换成 VirtualContext。
+        // Provider/Activity 的 getPackageName() 走它们自己的 ctx，测不到这一点。
+        Report.appIdentity(this);
     }
 }
