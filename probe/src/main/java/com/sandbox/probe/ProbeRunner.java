@@ -1116,13 +1116,19 @@ public final class ProbeRunner {
     }
 
     /**
-     * P29：通知链路。发一条最小通知并自查是否进入系统通知栏。
+     * P29：通知链路。发一条最小通知，记录**事实**，不判对错。
      *
-     * 探针**不判断对错**（对错取决于容器当前配置）：只记录
-     * ① `notify` 是否抛异常 ② `getActiveNotifications` 里能否读到 ③ 渠道是否建得起来。
-     * 判据在外部脚本，配合 `service_policy.conf` 的当前值看：
-     *   - policy=forward ⇒ active=true
-     *   - policy=block   ⇒ 代理本地答 true（不抛），但通知栏里没有 ⇒ active=false
+     * **为什么不能只看 `active`**：容器在 `forward` 模式下会把通知的 owner 从 guest 改写成宿主
+     * （否则系统会因为 uid/包名不匹配而丢弃）。而 `getActiveNotifications()` 只返回
+     * **调用者自己**的通知 ⇒ 即使通知真的进了系统，guest 也查不到。
+     *
+     * 所以本项输出三块事实，判据在外部脚本：
+     * - `notify=<ok|THREW:x>`：调用是否抛（抛 = 代理或系统明确拒绝）
+     * - `active=<bool> total=<n>`：**guest 视角**能否看到（`forward` 下预期 false）
+     * - `owner=host-expected`：说明上面那条是**预期行为**，不是失败
+     *
+     * 真实"通知有没有出现在通知栏"要用外部命令验证：
+     * `adb shell dumpsys notification | grep -E 'pkg=com.nextvm.app'`
      */
     private void probeNotification() {
         put("P29", "notification", "post_and_readback", () -> {
@@ -1173,7 +1179,9 @@ public final class ProbeRunner {
                 nm.cancel(id);
             } catch (Throwable ignored) {
             }
-            return "notify=" + notifyRes + " " + readback + " ch=" + chOk;
+            // owner=host-expected：容器 forward 会把 owner 改写成宿主，guest 视角查不到是**预期**
+            return "notify=" + notifyRes + " " + readback + " ch=" + chOk
+                    + " owner=host-expected";
         });
     }
 
