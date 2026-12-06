@@ -725,16 +725,29 @@ jobs:
               active: true
           YML
           echo "===== detekt：未使用的 private 成员 / 参数 / 属性 / import ====="
-          # --disable-default-rules：**只跑下面配置的 4 条**。
-          # 用 --build-upon-default-config 会带上 MagicNumber(517) / TooGenericExceptionCaught(444) /
-          # ReturnCount(224) 等 22 种默认规则，把真正要看的 4 条淹没。
+          # **不加 --build-upon-default-config**：那会让 detekt 在默认配置上"叠加"，
+          #   于是 MagicNumber(517) / TooGenericExceptionCaught(444) / ReturnCount(224) 全出来，
+          #   把要看的 4 条淹没（首次实测 1862 行里信号只占 179 行）。
+          # **也没有 --disable-default-rules 这个参数**（detekt 1.23.8 不存在，
+          #   加了会打印 help 并退出 => /tmp/detekt.txt 不生成 => artifact 静默跳过）。
+          # 正确做法：只给 --config，detekt 就只跑配置里 active: true 的规则。
+          set +e
           "$DETEKT" \
             --input container/core \
             --config /tmp/detekt.yml \
-            --disable-default-rules \
             --report txt:/tmp/detekt.txt \
             --report html:/tmp/detekt.html \
-            --excludes '**/src/test/**' 2>&1 | tail -40 || true
+            --excludes '**/src/test/**' > /tmp/detekt-run.log 2>&1
+          rc=$?
+          echo "detekt exit=$rc"
+          # 注意：**不要 set -e** —— 原脚本只有 `set -uo pipefail`，
+          # 下面几个 grep/head 在无匹配时会返回非 0，set -e 会让整步提前退出。
+          # 失败时先看开头（help/报错都在开头；之前 tail -40 只保留了 help 的尾巴，看不到 "unknown option"）
+          if [ $rc -ne 0 ] || [ ! -s /tmp/detekt.txt ]; then
+            echo "===== detekt 输出前 40 行（排查用）====="
+            head -40 /tmp/detekt-run.log || true
+          fi
+          echo "===== detekt.txt 行数: $(wc -l < /tmp/detekt.txt 2>/dev/null || echo 0) ====="
           echo ""
           echo "===== 按规则汇总 ====="
           grep -oE '\[[A-Za-z]+\]' /tmp/detekt.txt 2>/dev/null | sort | uniq -c | sort -rn || true
@@ -748,4 +761,7 @@ jobs:
         with:
           name: detekt-report
           path: /tmp/detekt.txt
-          if-no-files-found: ignore
+          # 用 error 而不是 ignore：之前 `--disable-default-rules` 是非法参数 ⇒ detekt 打印 help 退出
+          # ⇒ /tmp/detekt.txt 从未生成 ⇒ ignore 让上传**静默跳过**，job 还是绿的，
+          # 造成"detekt-report 直接不见了"却看不出原因。改成 error 后这类问题会立刻暴露。
+          if-no-files-found: error
