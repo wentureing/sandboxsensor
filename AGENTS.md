@@ -494,8 +494,21 @@ node tools/release/gh-api.mjs "/repos/wentureing/sandboxsensor/actions/runs?per_
 **理由**：容器构建 3-5 分钟、探针 2-3 分钟，阻塞等待会白占一整轮对话。
 正确节奏是「改代码 -> 触发 CI -> 同一轮内做下一个任务的计划/编码 -> 稍后再查一次」。
 
-例外：只有下一步动作**必须以构建产物为前提**（例如要装包验证）时，才单独查一次；
-若仍 in_progress 就留到下一轮再查，不要死等。
+**用户 2026-12-06 重申**：**不要对 CI 等待，由用户提醒查看时机**；**结果没全部出现也可以看已有结果**
+（已完成的 run / 已完成 job 的输出就是可用的，不必等全部 job 绿）。
+
+## 测试与工具：**全部放在 CI，本地不装**（2026-12-06 用户明确）
+
+| 规矩 | 说明 |
+| --- | --- |
+| **测试一律在 CI 跑** | 单元测试、jscpd、lizard、cppcheck、golden 向量 —— 本地不执行 |
+| **本地不下载/安装这些依赖** | 不在本机 `pip install lizard` / `npm i -g jscpd` / 装 PMD；也不保留它们的临时产物 |
+| **本地只做毫秒级静态检查** | `kotlin-lint` / `check-imports` / `check-diag-channels` / `check-probe-ids` / `check-hook-tables` / `check-jni-contract` / `paren-check`（这些是自写脚本，无外部依赖） |
+| **查看结果** | 用 `gh-api.mjs --logs <run-id> <out.zip>` 取日志，再解析；不要为了"快速验证"在本机复跑同一工具 |
+
+**为什么**：本机受限沙箱里 `pip` / `npm` 的缓存目录常被拒（`EPERM`），
+即使装上也会与 CI 版本不一致；而 CI 的 matrix 已经覆盖 8 个模块 + `compile-app`，
+本地复跑既慢又不可比。**唯一例外**：需要在真机验证的（adb / 探针）仍在本地做。
 
 ## 下载 Release asset：**必须用浏览器式 URL，不要走 API asset 路径**（2026-11-27 实测）
 
