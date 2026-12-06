@@ -700,6 +700,11 @@ jobs:
               active: true
             UnusedParameter:
               active: true
+              # UnusedParameter 在本项目误报率高：62 处里大部分是**接口/回调的重写方法**
+              # （InvocationHandler.invoke(proxy,..) / ContentResolver.query(projection,..) 等），
+              # 参数必须保留才能实现接口。detekt 不做"是否 override"的语义判断，
+              # 只能用 allowedNames 正则按名字豁免 —— 这是降噪，不是真正的语义识别。
+              allowedNames: 'proxy|context|projection|sortOrder|resolution|extras|flags|args|ignored|expected'
             UnusedPrivateProperty:
               active: true
             UnusedImports:

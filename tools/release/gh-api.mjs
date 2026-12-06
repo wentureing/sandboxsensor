@@ -351,7 +351,11 @@ if (args[0] === '--dispatch') {
   }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, r.body);
+  // 打印 sha256，可与 GitHub Actions 页面上 artifact 的 Digest 直接对照
+  const { createHash } = await import('node:crypto');
+  const sha = createHash('sha256').update(r.body).digest('hex');
   console.log(`saved ${out} (${r.body.length} bytes)`);
+  console.log(`sha256:${sha}`);
 } else if (args[0] === '--delete-cache') {
   // 删 Actions 缓存：node tools/release/gh-api.mjs --delete-cache <cache-id> [...more]
   // 用法场景：CACHE_EPOCH 统一后，旧 epoch 的缓存没人用但继续占配额。
