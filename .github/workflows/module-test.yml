@@ -673,15 +673,22 @@ jobs:
       - name: Install detekt CLI
         run: |
           set -uo pipefail
-          if [ -x "$HOME/.detekt/detekt-cli/bin/detekt-cli" ]; then
-            echo "detekt CLI 命中缓存"
-          else
-            mkdir -p "$HOME/.detekt"
+          mkdir -p "$HOME/.detekt"
+          # zip 解压后是 `detekt-cli-1.23.8/bin/detekt-cli`（多一层版本目录），
+          # 不要假设层级 —— 用 find 定位，路径写进 GITHUB_ENV 给下一步用。
+          if ! find "$HOME/.detekt" -type f -name 'detekt-cli' 2>/dev/null | grep -q .; then
+            echo "缓存未命中，下载 detekt CLI"
             curl -sSLo /tmp/detekt.zip \
               https://github.com/detekt/detekt/releases/download/v1.23.8/detekt-cli-1.23.8.zip
-            unzip -q -o /tmp/detekt.zip -d "$HOME/.detekt/detekt-cli"
+            unzip -q -o /tmp/detekt.zip -d "$HOME/.detekt"
+          else
+            echo "detekt CLI 命中缓存"
           fi
-          "$HOME/.detekt/detekt-cli/bin/detekt-cli" --version
+          DETEKT=$(find "$HOME/.detekt" -type f -name 'detekt-cli' | head -1)
+          if [ -z "$DETEKT" ]; then echo "detekt-cli 未找到"; exit 1; fi
+          chmod +x "$DETEKT" 2>/dev/null || true
+          echo "DETEKT=$DETEKT" >> "$GITHUB_ENV"
+          "$DETEKT" --version
 
       - name: Dead code scan (report only)
         continue-on-error: true
@@ -699,7 +706,7 @@ jobs:
               active: true
           YML
           echo "===== detekt：未使用的 private 成员 / 参数 / 属性 / import ====="
-          "$HOME/.detekt/detekt-cli/bin/detekt-cli" \
+          "$DETEKT" \
             --input container/core \
             --config /tmp/detekt.yml \
             --build-upon-default-config \
