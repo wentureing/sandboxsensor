@@ -151,16 +151,16 @@ jobs:
           set -uo pipefail
           mkdir -p /tmp/fast-checks && echo "===== $(date -u +%H:%M:%S) 检查段开始 =====" >> /tmp/fast-checks/all.txt
           python3 -m pip install --quiet lizard 2>/dev/null || pip3 install --quiet lizard
-          echo "===== C++ 超阈值函数（CCN>15 或 长度>100）====="
+          echo "===== C++ 超阈值函数（CCN>15 或 长度>100）=====" | tee -a /tmp/fast-checks/all.txt
           lizard core/hook/src/main/cpp -l cpp -C 15 -L 100 -w 2>/dev/null | tee -a /tmp/fast-checks/all.txt | tail -60 || true
-          echo "===== C++ 汇总（NLOC / 平均 CCN / 重复率）====="
+          echo "===== C++ 汇总（NLOC / 平均 CCN / 重复率）=====" | tee -a /tmp/fast-checks/all.txt
           lizard core/hook/src/main/cpp -l cpp 2>/dev/null | tee -a /tmp/fast-checks/all.txt | tail -25 || true
           # Kotlin 占全仓 63% 代码，此前无任何复杂度度量（见 docs/输出/调研/调研-代码结构与工具链必要性-20261204.md）
-          echo "===== Kotlin 超阈值函数（CCN>15 或 长度>100）====="
+          echo "===== Kotlin 超阈值函数（CCN>15 或 长度>100）=====" | tee -a /tmp/fast-checks/all.txt
           lizard core -l kotlin -C 15 -L 100 -w 2>/dev/null | tee -a /tmp/fast-checks/all.txt | tail -70 || true
-          echo "===== Kotlin 汇总 ====="
+          echo "===== Kotlin 汇总 =====" | tee -a /tmp/fast-checks/all.txt
           lizard core -l kotlin 2>/dev/null | tee -a /tmp/fast-checks/all.txt | tail -25 || true
-          echo "===== Kotlin 按文件规模 TOP20（定位大文件）====="
+          echo "===== Kotlin 按文件规模 TOP20（定位大文件）=====" | tee -a /tmp/fast-checks/all.txt
           lizard core -l kotlin -s cyclomatic_complexity 2>/dev/null | tee -a /tmp/fast-checks/all.txt | tail -22 || true
 
       # 探针复杂度（report only）：WebViewProbeActivity / ProbeRunner 均 >1300 行，此前从未被扫描
@@ -169,9 +169,9 @@ jobs:
         run: |
           set -uo pipefail
           python3 -m pip install --quiet lizard 2>/dev/null || pip3 install --quiet lizard
-          echo "===== 探针超阈值函数（Java + C++，CCN>15 或 长度>100）====="
+          echo "===== 探针超阈值函数（Java + C++，CCN>15 或 长度>100）=====" | tee -a /tmp/fast-checks/all.txt
           lizard probe -l java -l cpp -C 15 -L 100 -w 2>/dev/null | tee -a /tmp/fast-checks/all.txt | tail -40 || true
-          echo "===== 探针汇总 ====="
+          echo "===== 探针汇总 =====" | tee -a /tmp/fast-checks/all.txt
           lizard probe -l java -l cpp 2>/dev/null | tee -a /tmp/fast-checks/all.txt | tail -20 || true
 
       # 缓存 cppcheck 的 .deb（apt 无内置缓存，靠 Dir::Cache::archives 复用）
@@ -191,7 +191,7 @@ jobs:
           sudo apt-get update -qq || true
           sudo apt-get install -y -qq -o Dir::Cache::archives=$HOME/apt-cache cppcheck || true
           cppcheck --version || { echo "cppcheck 不可用，跳过"; exit 0; }
-          echo "===== error/warning（限 80 行）====="
+          echo "===== error/warning（限 80 行）=====" | tee -a /tmp/fast-checks/all.txt
           # returnDanglingLifetime：已人工核对 native-hook.cpp:1541 是 `return d;`（DIR*），
           # cppcheck 行号错位误报（全仓无 `return xxx.c_str()`）。见 docs/输出/调研/调研-工具链基线-20261203.md
           cppcheck --enable=warning,performance --std=c++17 --inline-suppr \
@@ -199,7 +199,7 @@ jobs:
             --suppress=returnDanglingLifetime \
             --template='{file}:{line}: {severity}: {message} [{id}]' \
             core/hook/src/main/cpp 2>&1 | sort -u | tee -a /tmp/fast-checks/all.txt | head -80 || true
-          echo "===== 汇总 ====="
+          echo "===== 汇总 =====" | tee -a /tmp/fast-checks/all.txt
           cppcheck --enable=warning,performance --std=c++17 --inline-suppr \
             --suppress=missingIncludeSystem --suppress=unknownMacro \
             --suppress=returnDanglingLifetime \
@@ -228,13 +228,13 @@ jobs:
           npm i -g jscpd --silent 2>/dev/null || true
           command -v jscpd >/dev/null || { echo "jscpd 不可用，跳过"; exit 0; }
           echo "jscpd version: $(jscpd --version 2>/dev/null || echo unknown)"
-          echo "===== C++ strict（threshold 5%）====="
+          echo "===== C++ strict（threshold 5%）=====" | tee -a /tmp/fast-checks/all.txt
           jscpd container/core/hook/src/main/cpp --min-tokens 60 --threshold 5 \
             --reporters console --silent 2>&1 | tee -a /tmp/fast-checks/all.txt | tail -25 || true
-          echo "===== Kotlin strict（threshold 5%）====="
+          echo "===== Kotlin strict（threshold 5%）=====" | tee -a /tmp/fast-checks/all.txt
           jscpd container/core --pattern '**/*.kt' --min-tokens 80 --threshold 5 \
             --reporters console --silent 2>&1 | tee -a /tmp/fast-checks/all.txt | tail -25 || true
-          echo "===== Kotlin weak（忽略标识符差异；排除测试样板头噪声）====="
+          echo "===== Kotlin weak（忽略标识符差异；排除测试样板头噪声）=====" | tee -a /tmp/fast-checks/all.txt
           jscpd container/core --pattern '**/*.kt' --min-tokens 30 --threshold 5 \
             --mode weak --ignore '**/src/test/**' --reporters consoleFull 2>&1 | tee -a /tmp/fast-checks/all.txt | tail -80 || true
 
@@ -257,11 +257,11 @@ jobs:
           # 会淹没真实信号（用户 2026-12-06 要求）。
           grep -v '/src/test/' /tmp/lizard.all.csv > /tmp/lizard.csv || cp /tmp/lizard.all.csv /tmp/lizard.csv
 
-          echo "===== 行数（全部 vs 过滤测试后）====="
+          echo "===== 行数（全部 vs 过滤测试后）=====" | tee -a /tmp/fast-checks/all.txt
           echo "  all=$(wc -l < /tmp/lizard.all.csv)  prod=$(wc -l < /tmp/lizard.csv)"
 
           echo ""
-          echo "===== 同名函数出现在 >=2 处（已排除 src/test；按次数降序，前 30）====="
+          echo "===== 同名函数出现在 >=2 处（已排除 src/test；按次数降序，前 30）=====" | tee -a /tmp/fast-checks/all.txt
           # lizard --csv **没有表头**，所以不能用 NR>1 跳首行；
           # 用"第一列是纯数字"来识别数据行（表头/警告行会被过滤掉）。
           awk -F, '$1 ~ /^[0-9]+$/ && NF>=8 { print $8 }' /tmp/lizard.csv \
@@ -269,7 +269,7 @@ jobs:
             | sort | uniq -c | sort -rn | awk '$1>=2' | head -30 | tee -a /tmp/fast-checks/all.txt || true
 
           echo ""
-          echo "===== 逐个列出：函数名 -> 出现在哪些文件（只列 >=2 次的）====="
+          echo "===== 逐个列出：函数名 -> 出现在哪些文件（只列 >=2 次的）=====" | tee -a /tmp/fast-checks/all.txt
           awk -F, '$1 ~ /^[0-9]+$/ && NF>=8 { gsub(/"/,"",$7); gsub(/"/,"",$8); print $8 "\t" $7 }' /tmp/lizard.csv \
             | sort -k1,1 -k2,2 \
             | awk -F'\t' '
