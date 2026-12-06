@@ -706,10 +706,13 @@ jobs:
               active: true
           YML
           echo "===== detekt：未使用的 private 成员 / 参数 / 属性 / import ====="
+          # --disable-default-rules：**只跑下面配置的 4 条**。
+          # 用 --build-upon-default-config 会带上 MagicNumber(517) / TooGenericExceptionCaught(444) /
+          # ReturnCount(224) 等 22 种默认规则，把真正要看的 4 条淹没。
           "$DETEKT" \
             --input container/core \
             --config /tmp/detekt.yml \
-            --build-upon-default-config \
+            --disable-default-rules \
             --report txt:/tmp/detekt.txt \
             --report html:/tmp/detekt.html \
             --excludes '**/src/test/**' 2>&1 | tail -40 || true

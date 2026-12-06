@@ -330,6 +330,28 @@ if (args[0] === '--dispatch') {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, r.body);
   console.log(`saved ${out} (${r.body.length} bytes)`);
+} else if (args[0] === '--artifact') {
+  // 下载 Actions artifact：node tools/release/gh-api.mjs --artifact <artifact-id> [out]
+  // 用途：detekt-report 这类 job 产物（run 未完成时 --logs 会 404，artifact 已可下载）
+  const aid = args[1];
+  const out = args[2] || `probe-reports/artifact-${aid}.zip`;
+  if (!aid) {
+    console.error('usage: gh-api.mjs --artifact <artifact-id> [out-file]');
+    process.exit(2);
+  }
+  const r = await apiGet(
+    `/repos/wentureing/sandboxsensor/actions/artifacts/${aid}/zip`,
+    {},
+    'content',
+    { totalTimeoutMs: 150000, progress: true },
+  );
+  if (r.status !== 200) {
+    console.error(`artifact download failed: HTTP ${r.status}`);
+    process.exit(1);
+  }
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, r.body);
+  console.log(`saved ${out} (${r.body.length} bytes)`);
 } else if (args[0] === '--delete-cache') {
   // 删 Actions 缓存：node tools/release/gh-api.mjs --delete-cache <cache-id> [...more]
   // 用法场景：CACHE_EPOCH 统一后，旧 epoch 的缓存没人用但继续占配额。
