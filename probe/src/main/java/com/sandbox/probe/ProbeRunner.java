@@ -1175,13 +1175,14 @@ public final class ProbeRunner {
             } catch (Throwable t) {
                 readback = "THREW:" + t.getClass().getSimpleName();
             }
-            try {
-                nm.cancel(id);
-            } catch (Throwable ignored) {
-            }
-            // owner=host-expected：容器 forward 会把 owner 改写成宿主，guest 视角查不到是**预期**
+            // **故意不 cancel**：容器在 forward 模式下把 owner 改写成宿主，
+            // guest 侧的 getActiveNotifications() 永远查不到（只返回调用者自己的）。
+            // 真实"有没有进通知栏"只能由外部命令验证，而 cancel 会让那个窗口消失：
+            //   adb shell dumpsys notification | grep -E 'pkg=com.nextvm.app'
+            // 通知 id 固定为 1001（tag 为 null），探针跑完由外部或用户自行清理。
+            // owner=host-expected：说明 active=false 是预期，不是失败。
             return "notify=" + notifyRes + " " + readback + " ch=" + chOk
-                    + " owner=host-expected";
+                    + " id=" + id + " owner=host-expected activeFromGuest=expected-false";
         });
     }
 
