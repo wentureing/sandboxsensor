@@ -233,9 +233,35 @@ jobs:
           echo "===== Kotlin strict（threshold 5%）====="
           jscpd container/core --pattern '**/*.kt' --min-tokens 80 --threshold 5 \
             --reporters console --silent 2>&1 | tail -25 || true
-          echo "===== Kotlin weak（忽略标识符差异，抓同名不同实现）====="
+          echo "===== Kotlin weak（忽略标识符差异；排除测试样板头噪声）====="
           jscpd container/core --pattern '**/*.kt' --min-tokens 30 --threshold 5 \
-            --mode weak --reporters consoleFull 2>&1 | tail -120 || true
+            --mode weak --ignore '**/src/test/**' --reporters consoleFull 2>&1 | tail -80 || true
+
+      # 同名函数跨文件 —— **本项目"重复实现"的真实形态**
+      # 已实证：isVirtualPackage 6 份、registerVirtualApp 3 份、getInstanceForPid 3 份，
+      # 而 jscpd 的 strict / weak 两种模式全部 0 命中 —— 因为它们**结构不同**
+      # （有的是 1 行表达式、有的是带 if 的块、有的是委托），只是名字和职责相同。
+      # 唯一能抓到这种的是"符号级"聚合：lizard 已输出每个函数的 (file, name)，
+      # 用 CSV 第 8 列按名字计数即可（一行 awk，不引入新工具、不新增缓存）。
+      - name: Same-name functions across files (duplicate-implementation signal)
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          python3 -m pip install --quiet lizard 2>/dev/null || pip3 install --quiet lizard
+          command -v lizard >/dev/null || { echo "lizard 不可用，跳过"; exit 0; }
+          echo "===== lizard CSV 表头（确认列序）====="
+          lizard container/core -l kotlin --csv 2>/dev/null | head -1
+          echo ""
+          echo "===== 同名函数出现在 >=2 个文件的（按出现次数降序，前 30）====="
+          lizard container/core -l kotlin --csv 2>/dev/null \
+            | awk -F, 'NR>1 && NF>=8 { print $8 }' \
+            | sort | uniq -c | sort -rn | awk '$1>=2' | head -30
+          echo ""
+          echo "===== 同一函数名出现在哪些文件（只列次数>=2 的，证明跨文件而非重载）====="
+          lizard container/core -l kotlin --csv 2>/dev/null \
+            | awk -F, 'NR>1 && NF>=8 { print $8 "\t" $7 }' \
+            | sort -k1,1 -k2,2 | awk -F'\t' '{ k=$1; if (k==prev) { if (!seen[k]++) print "  " k; print "    " $2 } prev=k }' \
+            | head -60
 
       - name: Verify "(deleted)" suffix length (evidence + regression guard)
         working-directory: sensor
