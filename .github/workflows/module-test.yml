@@ -249,19 +249,29 @@ jobs:
           set -uo pipefail
           python3 -m pip install --quiet lizard 2>/dev/null || pip3 install --quiet lizard
           command -v lizard >/dev/null || { echo "lizard 不可用，跳过"; exit 0; }
-          echo "===== lizard CSV 表头（确认列序）====="
-          lizard container/core -l kotlin --csv 2>/dev/null | head -1
+          # 先落盘再读，避免 `lizard | head` 触发 SIGPIPE（pipefail 下会 exit 120）
+          lizard container/core -l kotlin --csv > /tmp/lizard.csv 2>/dev/null || true
+          if [ ! -s /tmp/lizard.csv ]; then echo "lizard CSV 为空，跳过"; exit 0; fi
+
+          echo "===== CSV 首行（确认列序：1=NLOC 2=CCN 6=location 7=file 8=function）====="
+          sed -n '1p' /tmp/lizard.csv | cut -c1-200
+
           echo ""
-          echo "===== 同名函数出现在 >=2 个文件的（按出现次数降序，前 30）====="
-          lizard container/core -l kotlin --csv 2>/dev/null \
-            | awk -F, 'NR>1 && NF>=8 { print $8 }' \
+          echo "===== 同名函数出现在 >=2 处（按次数降序，前 30）====="
+          # lizard --csv **没有表头**，所以不能用 NR>1 跳首行；
+          # 用"第一列是纯数字"来识别数据行（表头/警告行会被过滤掉）。
+          awk -F, '$1 ~ /^[0-9]+$/ && NF>=8 { print $8 }' /tmp/lizard.csv \
+            | sed 's/^"//; s/"$//' \
             | sort | uniq -c | sort -rn | awk '$1>=2' | head -30
+
           echo ""
-          echo "===== 同一函数名出现在哪些文件（只列次数>=2 的，证明跨文件而非重载）====="
-          lizard container/core -l kotlin --csv 2>/dev/null \
-            | awk -F, 'NR>1 && NF>=8 { print $8 "\t" $7 }' \
-            | sort -k1,1 -k2,2 | awk -F'\t' '{ k=$1; if (k==prev) { if (!seen[k]++) print "  " k; print "    " $2 } prev=k }' \
-            | head -60
+          echo "===== 逐个列出：函数名 -> 出现在哪些文件（只列 >=2 次的）====="
+          awk -F, '$1 ~ /^[0-9]+$/ && NF>=8 { gsub(/"/,"",$7); gsub(/"/,"",$8); print $8 "\t" $7 }' /tmp/lizard.csv \
+            | sort -k1,1 -k2,2 \
+            | awk -F'\t' '
+                { cnt[$1]++; files[$1]=files[$1] "\n      " $2 }
+                END { for (k in cnt) if (cnt[k]>=2) print "  " k "  (" cnt[k] " 处)" files[k] }
+              ' | head -120
 
       - name: Verify "(deleted)" suffix length (evidence + regression guard)
         working-directory: sensor
