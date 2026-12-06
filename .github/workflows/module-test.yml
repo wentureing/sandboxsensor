@@ -629,3 +629,94 @@ jobs:
           name: module-test-results
           path: 'container/**/build/reports/tests/testDebugUnitTest/**'
           if-no-files-found: ignore
+
+  # =====================================================================
+  # 死代码检测（detekt AST 级）—— 独立 job，与上面三个并行，不增加总时长。
+  #
+  # 为什么单独一个 job：
+  #   1) detekt 只要 JDK + 一个 zip，与 cpp-core-test / compile-app / matrix 无依赖；
+  #   2) 放进 cpp-core-test 会让那个 job 多 1-2 分钟，而它是 matrix 的关键路径；
+  #   3) 纯报告模式，任何失败都不应阻塞其他 job。
+  #
+  # 为什么只开 4 条规则：
+  #   UnusedPrivateMember / UnusedParameter / UnusedPrivateProperty / UnusedImports
+  #   —— 这四条正好对应"声明了但没人用的旧垃圾代码"。
+  #   复杂度/命名/格式类规则会淹没有用信号，且与本轮目标（减少重复实现 + 清理垃圾）无关。
+  #
+  # 已知盲区：detekt **抓不到 public 的 0 调用**（需要全仓调用图）。
+  #   那类目前靠 `@Deprecated` + 编译器警告（编译器做全仓解析，比外部工具准）。
+  # =====================================================================
+  detekt-deadcode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout container source
+        uses: actions/checkout@v4
+        with:
+          repository: wentureing/ShitJumpingVM
+          ref: ${{ inputs.ref || 'baseline-v150' }}
+          path: container
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 缓存 detekt CLI 本体（约 50MB）：首次下载 + 解压，之后直接命中。
+      - name: Cache detekt CLI
+        uses: actions/cache@v4
+        with:
+          path: ~/.detekt
+          key: detekt-cli-1.23.8
+
+      - name: Install detekt CLI
+        run: |
+          set -uo pipefail
+          if [ -x "$HOME/.detekt/detekt-cli/bin/detekt-cli" ]; then
+            echo "detekt CLI 命中缓存"
+          else
+            mkdir -p "$HOME/.detekt"
+            curl -sSLo /tmp/detekt.zip \
+              https://github.com/detekt/detekt/releases/download/v1.23.8/detekt-cli-1.23.8.zip
+            unzip -q -o /tmp/detekt.zip -d "$HOME/.detekt/detekt-cli"
+          fi
+          "$HOME/.detekt/detekt-cli/bin/detekt-cli" --version
+
+      - name: Dead code scan (report only)
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          cat > /tmp/detekt.yml <<'YML'
+          style:
+            UnusedPrivateMember:
+              active: true
+            UnusedParameter:
+              active: true
+            UnusedPrivateProperty:
+              active: true
+            UnusedImports:
+              active: true
+          YML
+          echo "===== detekt：未使用的 private 成员 / 参数 / 属性 / import ====="
+          "$HOME/.detekt/detekt-cli/bin/detekt-cli" \
+            --input container/core \
+            --config /tmp/detekt.yml \
+            --build-upon-default-config \
+            --report txt:/tmp/detekt.txt \
+            --report html:/tmp/detekt.html \
+            --excludes '**/src/test/**' 2>&1 | tail -40 || true
+          echo ""
+          echo "===== 按规则汇总 ====="
+          grep -oE '\[[A-Za-z]+\]' /tmp/detekt.txt 2>/dev/null | sort | uniq -c | sort -rn || true
+          echo ""
+          echo "===== 明细（前 60 行）====="
+          head -60 /tmp/detekt.txt 2>/dev/null || true
+
+      - name: Upload detekt report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: detekt-report
+          path: /tmp/detekt.txt
+          if-no-files-found: ignore
