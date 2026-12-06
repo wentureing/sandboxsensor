@@ -41,10 +41,49 @@
 | **手动 dispatch** | 两个编译 workflow **只有** `workflow_dispatch`；`push` 不触发任何编译 |
 | **一次一个** | 同一时刻只跑一个编译 CI；同 workflow 不许两个 run |
 | **显式指定** | 触发时必须说清是 `probe-build.yml` 还是 `container-build.yml` |
-| **不等结果** | 触发后继续下一步，稍后单独查（容器 3–5 分钟、探针 2–3 分钟） |
+| **不等结果** | 触发后继续下一步，稍后单独查（容器 3–5 分钟、探针 2–3 分钟）；**结果没全也可看已有部分** |
 | **假绿守卫** | 每个 matrix job 校验 `tests > 0`；`compile-app` job 只编 `:app`（带全部 `:feature:*`）防类型错误漏到 container-build |
 | **产物格式** | 必须 `.apk`，走 Release asset（`apk-latest`），不用 artifact（会被 zip） |
 | **签名固定** | `Cache debug keystore`（key `android-debug-keystore-v1`）；漂移会导致 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`（会连带清 appops 与沙箱数据） |
+
+### 3.1 取 CI 结果的正确顺序（2026-12-06 用户明确）
+
+> **`--artifact <id>` 是 CI 未完成时的首选**，不要等 run 结束。
+
+| 场景 | 用什么 | 为什么 |
+| --- | --- | --- |
+| **run 还在跑，只想看某个 job 的报告** | **`node tools/release/gh-api.mjs --artifact <artifact-id> <out>`** ✅ **首选** | **job 的 artifact 一旦上传就立即可下**（实测 detekt job 完成 → 40051 字节 1 秒拿到） |
+| run 已全部结束、要看完整日志 | `node tools/release/gh-api.mjs --logs <run-id> <out>` | GitHub 只在**整个 run 结束**后才打包日志；run 未完成时这个接口 **404** |
+| 只知道 run id，不知道 artifact id | `gh-api.mjs "/repos/wentureing/sandboxsensor/actions/runs/<run-id>/artifacts"` | 拿 artifact 列表（含 `id` / `size_in_bytes` / `digest`） |
+
+**完整性校验**：`--artifact` 下载后会**打印 sha256**，可直接和 Actions 页面上的 `Digest` 对照
+（实测与页面值**逐字相同**：`89a44ce5ab23c3806384cbd01d2c26766102afa03d4ac250f4af32a27f506234`）。
+
+### 3.2 「快速检查」统一打包成一个 artifact（2026-12-06）
+
+`cpp-core-test` 里的 lizard / jscpd / 同名函数 / cppcheck 都是**秒级纯报告**，
+但输出原本散落在 7 个 step 的日志里，翻起来费劲。
+
+**现状**：所有这类输出都通过 `tee -a /tmp/fast-checks/all.txt` 落盘，
+末尾 `Upload fast-checks report` 步骤一次性上传为 **`fast-checks-report`**。
+**⇒ 一条 `--artifact <id>` 就能拿到全部快速检查的结论。**
+
+| artifact | 来源 job | 内容 |
+| --- | --- | --- |
+| **`fast-checks-report`** | `cpp-core-test` | lizard（C++/Kotlin/探针）+ jscpd（strict/weak）+ 同名函数 + cppcheck |
+| **`detekt-report`** | `detekt-deadcode` | 未使用的 private 成员 / 参数 / 属性 / import |
+| `module-test-results` | `module-test` | 单测 HTML 报告 |
+
+### 3.3 Release 资产清理
+
+```powershell
+# 干跑（只列不删）
+node tools/release/gh-clean-release.mjs --older-than 2
+# 真删
+node tools/release/gh-clean-release.mjs --older-than 2 --apply
+```
+
+**2026-12-06 首次执行**：81 个 asset → 删 53 个（全部 >2 天）→ **释放 893.9 MB**（1355.2 → 461.3 MB）。
 
 ---
 
@@ -58,6 +97,9 @@
 | **C-d** | 下载 Release asset **必须用浏览器式 URL**（`github.com/.../releases/download/...`）；API asset 路径实测 90s 内只下 4MiB（风控/限速） | A |
 | **C-e** | 代理 `127.0.0.1:12450` 与直连**都可用**（实测各 4 次 API 调用均 HTTP 200，直连更快 ~1.0s vs 1.4–2.6s） | A |
 | **C-f** | `push-https.ps1` 在 token.txt 改多 PAT 后**必 401**（旧版 `Get-Content -Raw` 把两行拼成一个 token + RepoRoot 少一层）→ 已修 | A |
+| **C-g** | **`--logs` 在 run 未完成时 404**；查单 job 产物必须用 **`--artifact`**（job 一上传就能下） | A |
+| **C-h** | **jscpd 任何模式（strict/weak）都抓不到"同名不同实现"** —— 它要求 token 序列结构相同，而 6 份 `isVirtualPackage` 结构各异；能抓的是 **lizard 的函数清单聚合** | A |
+| **C-i** | **detekt 抓不到 public 的 0 调用**（需全仓调用图）→ 那类靠 **`@Deprecated` + 编译器警告**（编译器做全仓解析，最准） | A |
 
 ---
 

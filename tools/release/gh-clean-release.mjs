@@ -31,8 +31,12 @@ const REPO = 'sandboxsensor';
 const argv = process.argv.slice(2);
 const APPLY = argv.includes('--apply');
 const KEEP = [];
+let OLDER_THAN_DAYS = null;
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--keep' && argv[i + 1]) KEEP.push(argv[++i]);
+  // --older-than <days>：按"资产最后更新时间"清理（比"只保留最新一个"更适合日常维护）。
+  // 用户 2026-12-06 要求"清理 release 中大于 2 天的产物" => --older-than 2
+  if (argv[i] === '--older-than' && argv[i + 1]) OLDER_THAN_DAYS = Number(argv[++i]);
 }
 
 // 按行读 token（token.txt 里可能有多个 PAT，见 gh-api.mjs 的完整说明）。
@@ -126,25 +130,46 @@ console.log(`release apk-latest has ${assets.length} assets`);
 
 // 决定保留集合
 let keepSet = new Set(KEEP);
-if (keepSet.size === 0) {
-  // 默认：容器 / 探针 各保留 created_at 最新的一个
-  const pick = (pred) =>
-    assets
-      .filter((a) => pred(a.name))
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
-  const c = pick((n) => n.startsWith('container-'));
-  const p = pick((n) => n.startsWith('probe-'));
-  if (c) keepSet.add(c.name);
-  if (p) keepSet.add(p.name);
-}
+let toDelete;
+if (OLDER_THAN_DAYS !== null) {
+  // 按天数清理：只删"最后更新时间早于 N 天"的资产，近期的全保留。
+  const cutoff = Date.now() - OLDER_THAN_DAYS * 86400_000;
+  const ageOf = (a) => (Date.now() - new Date(a.updated_at || a.created_at).getTime()) / 86400_000;
+  toDelete = assets.filter(
+    (a) => new Date(a.updated_at || a.created_at).getTime() < cutoff && !keepSet.has(a.name)
+  );
+  console.log(`=== --older-than ${OLDER_THAN_DAYS} 天 ===`);
+  console.log(`  总共 ${assets.length} 个，待删 ${toDelete.length} 个，保留 ${assets.length - toDelete.length} 个`);
+  const freed = toDelete.reduce((s, a) => s + (a.size || 0), 0);
+  console.log(`  预计释放 ${(freed / 1048576).toFixed(1)} MB`);
+  for (const a of toDelete.sort((x, y) => ageOf(y) - ageOf(x))) {
+    console.log(`  DEL  ${ageOf(a).toFixed(1)}天  ${((a.size || 0) / 1048576).toFixed(1)}MB  ${a.name}`);
+  }
+  console.log('\n保留（近期）:');
+  for (const a of assets.filter((x) => !toDelete.includes(x)).sort((x, y) => ageOf(x) - ageOf(y))) {
+    console.log(`  KEEP ${ageOf(a).toFixed(1)}天  ${a.name}`);
+  }
+} else {
+  if (keepSet.size === 0) {
+    // 默认：容器 / 探针 各保留 created_at 最新的一个
+    const pick = (pred) =>
+      assets
+        .filter((a) => pred(a.name))
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+    const c = pick((n) => n.startsWith('container-'));
+    const p = pick((n) => n.startsWith('probe-'));
+    if (c) keepSet.add(c.name);
+    if (p) keepSet.add(p.name);
+  }
 
-console.log('keep:');
-for (const k of keepSet) console.log(`  KEEP ${k}`);
+  console.log('keep:');
+  for (const k of keepSet) console.log(`  KEEP ${k}`);
 
-const toDelete = assets.filter((a) => !keepSet.has(a.name));
-console.log(`to delete: ${toDelete.length}`);
-for (const a of toDelete) {
-  console.log(`  DEL  ${a.name}  (${a.size} B, id=${a.id})`);
+  toDelete = assets.filter((a) => !keepSet.has(a.name));
+  console.log(`to delete: ${toDelete.length}`);
+  for (const a of toDelete) {
+    console.log(`  DEL  ${a.name}  (${a.size} B, id=${a.id})`);
+  }
 }
 
 if (!APPLY) {
