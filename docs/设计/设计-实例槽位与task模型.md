@@ -121,7 +121,88 @@ TaskRef
 
 ⇒ **这条设计澄清是修上述三个缺陷的前置**：先定"槽位属于实例"，才能写出正确的分配/释放/路由逻辑。
 
-## 六、待你确认（4 个点）
+## 六、这个体系对"通知发不出去"的危害（2026-12-06 新增）
+
+> 用户问："APK/instance/task/slot 这个体系对于当前发不了通知的危害"。
+> **答案：`instance` 是通知隔离的唯一键，它失效会让"通知能发出去"之后立刻变成"跨 guest 互相覆盖"。**
+
+### 6.1 先分清"直接原因"和"本体系的危害"
+
+| 类别 | 内容 | 状态 |
+| --- | --- | --- |
+| **直接原因** | `isVirtualPackage()` 永远 false（`virtualPackages` 从没被填）⇒ 通知的 `pkg` 没被改写成宿主 ⇒ 系统报 `Caller com.nextvm.app:10408 cannot post for pkg com.sandbox.probe` ⇒ 通知被丢 | ✅ 已修（`d0f49ed`） |
+| **本体系的危害** | `instance` 失效 ⇒ 通知的 **tag / channel id 前缀**退化成同一个 `v_` ⇒ **一旦 `pkg` 修好、通知真的进系统，不同 guest 的通知会互相覆盖** | ❌ **未修** |
+
+**⇒ 关键：`d0f49ed` 修好 `pkg` 之后，本体系的缺陷才**真正暴露**（修之前通知根本进不去，谈不上覆盖）。**
+
+### 6.2 `instance` 的危害（最严重）
+
+代码（`SystemServiceProxyManager`）：
+
+```kotlin
+// handleEnqueueNotification
+if (args.size > 2 && args[2] is String?) {
+    val instanceId = manager.getInstanceForPid(android.os.Process.myPid())   // ← 永远 null
+    newArgs[2] = "${instanceId ?: "v"}_$originalTag"                          // ← 退化成 "v_xxx"
+}
+```
+
+`getInstanceForPid` 读的是 `pidToInstance`，而该表**从未被任何代码写**（见
+`架构-进程名与包名身份模型.md` §5.1）。
+
+| # | 危害 | 机制 | 严重性 |
+| --- | --- | --- | --- |
+| **1** | **通知 tag 跨 guest 冲突** | 所有 guest 的 tag 都是 `v_<原始tag>`；`pkg` 修好后都是 `com.nextvm.app` ⇒ **系统视为同一条通知的不同 tag** ⇒ **A guest 发 `v_download` 会覆盖 B guest 的 `v_download`** | **高** |
+| **2** | **取消通知误伤** | `handleCancelNotification` 用同一 tag 规则 ⇒ **A guest 取消 `v_x` 可能取消掉 B guest 的同名通知** | **高** |
+| **3** | **通知渠道冲突** | `handleCreateNotificationChannels` 的前缀同样是 `instanceId ?: "v"` ⇒ 所有 guest 的 channel 都落在 `v_xxx` ⇒ 同名 channel 合并，**一个 guest 改 importance 会影响另一个** | 中 |
+| 4 | 无法按实例聚合/管理通知 | 没有 instanceId ⇒ 做不到"列这个实例的通知"（这也是 `task` 抽象缺失的一部分） | 中 |
+
+**⇒ 结论：`instance` 不是"可有可无的抽象"，它是**通知隔离的唯一键**。
+`instanceId` 为 null 就等于"所有 guest 的通知共用同一个命名空间"。**
+
+### 6.3 `slot` 的危害（间接，但卡住验证）
+
+| # | 危害 | 机制 |
+| --- | --- | --- |
+| 1 | **`STOP` 后 `LAUNCH` 起不来** | 槽位按"进程"分配（`instanceId:processName`），`STOP` 只杀进程不释放槽 ⇒ 下次 `LAUNCH` 找不到可用槽（`记录-20261203-槽位与路由缺陷.md`） |
+| 2 | **通知验证要反复重启容器** | 因为 1，每次改完想重跑探针/yespdf 都可能要重启容器 ⇒ **通知这条链路的迭代效率被显著拖慢**（本会话已发生 3 次） |
+
+**⇒ `slot` 对通知的危害不是功能性的，而是**"验证成本"**：它让"修通知"这件事变成"每次都要重启容器"。**
+
+### 6.4 `task` 的危害（未来）
+
+`task` **当前完全没有容器侧抽象**（只有 Android 的 `taskId`）。对通知的影响：
+
+| 场景 | 现状 |
+| --- | --- |
+| **点通知回到正确的 guest 页面** | `PendingIntent` 被置空（用户 2026-12-06 决定**不做修复**）⇒ **通知点了没反应** |
+| 若要"点了能打开" | 需要 `PendingIntent` 指向 **stub Activity + instanceId** ⇒ **依赖 instance** |
+
+**⇒ `task` 目前不构成危害（因为点击功能本来就不做）；将来要做时才依赖 `instance`。**
+
+### 6.5 `APK` 的危害
+
+**无。** APK 是文件实体，与通知链路无关。
+
+### 6.6 修复顺序（受这个分析约束）
+
+**必须先做 `架构-进程名与包名身份模型.md` §5.4 的第 1 步**（25 处 `getInstanceForPid(Process.myPid())`
+→ `VirtualCallerResolver.currentInstanceId()`），**再做 `d0f49ed` 的验证**。
+
+**否则**：`d0f49ed` 让通知真的进系统之后，
+**两个 guest 的同 tag 通知会互相覆盖** —— 从"发不出去"变成"发出去但串了"。
+
+| 序 | 动作 | 依赖 |
+| --- | --- | --- |
+| **1** | 25 处 `getInstanceForPid` 改用 `VirtualCallerResolver.currentInstanceId()` | 无（纯收束） |
+| 2 | 验证 `d0f49ed`（`dumpsys notification` 出现 `pkg=com.nextvm.app`） | 1 |
+| 3 | 验证 tag 不串（两个 guest 发同 tag 通知，互不覆盖） | 1 + 2 |
+| 4 | 槽位缺陷（`STOP`→`LAUNCH`） | 独立 |
+| 5 | `待你确认` 的 4 个点（§六 原文） | — |
+
+---
+
+## 七、待你确认（4 个点）
 
 1. **10 的口径**：确认改为"最多 10 个**实例**同时运行"（当前是"最多 10 个进程"）？
    - 若是，多进程实例（`main` + `:remote`）只占 1 槽，进程表单独维护。
