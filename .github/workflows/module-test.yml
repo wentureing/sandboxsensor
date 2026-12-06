@@ -250,14 +250,17 @@ jobs:
           python3 -m pip install --quiet lizard 2>/dev/null || pip3 install --quiet lizard
           command -v lizard >/dev/null || { echo "lizard 不可用，跳过"; exit 0; }
           # 先落盘再读，避免 `lizard | head` 触发 SIGPIPE（pipefail 下会 exit 120）
-          lizard container/core -l kotlin --csv > /tmp/lizard.csv 2>/dev/null || true
-          if [ ! -s /tmp/lizard.csv ]; then echo "lizard CSV 为空，跳过"; exit 0; fi
+          lizard container/core -l kotlin --csv > /tmp/lizard.all.csv 2>/dev/null || true
+          if [ ! -s /tmp/lizard.all.csv ]; then echo "lizard CSV 为空，跳过"; exit 0; fi
+          # 过滤测试文件：`src/test` 里的 setUp/tearDown/resolve 等是 JUnit 必然重名，
+          # 会淹没真实信号（用户 2026-12-06 要求）。
+          grep -v '/src/test/' /tmp/lizard.all.csv > /tmp/lizard.csv || cp /tmp/lizard.all.csv /tmp/lizard.csv
 
-          echo "===== CSV 首行（确认列序：1=NLOC 2=CCN 6=location 7=file 8=function）====="
-          sed -n '1p' /tmp/lizard.csv | cut -c1-200
+          echo "===== 行数（全部 vs 过滤测试后）====="
+          echo "  all=$(wc -l < /tmp/lizard.all.csv)  prod=$(wc -l < /tmp/lizard.csv)"
 
           echo ""
-          echo "===== 同名函数出现在 >=2 处（按次数降序，前 30）====="
+          echo "===== 同名函数出现在 >=2 处（已排除 src/test；按次数降序，前 30）====="
           # lizard --csv **没有表头**，所以不能用 NR>1 跳首行；
           # 用"第一列是纯数字"来识别数据行（表头/警告行会被过滤掉）。
           awk -F, '$1 ~ /^[0-9]+$/ && NF>=8 { print $8 }' /tmp/lizard.csv \
