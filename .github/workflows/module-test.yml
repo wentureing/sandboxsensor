@@ -212,19 +212,30 @@ jobs:
           path: ~/.npm
           key: npm-jscpd-${{ runner.os }}-v1
 
-      # 重复代码检测（报告模式）：抓"双份常量/复制粘贴实现"
+      # 重复代码检测（报告模式）
+      # 三条：
+      #  ① C++ strict —— 原样保留（双份常量/复制粘贴实现）
+      #  ② Kotlin strict —— 原样保留
+      #  ③ Kotlin weak —— **新增**：`--mode weak` 忽略标识符差异，
+      #     专门抓"同名不同实现"这一类（本项目已出现 6 份 isVirtualPackage / 3 份
+      #     registerVirtualApp / 3 份 getInstanceForPid，strict 模式全是 0 命中）。
+      #     用 consoleFull 打印每处 clone 的文件:行号，否则只有一行汇总看不出来。
       - name: Duplicate code — jscpd (report only)
         continue-on-error: true
         run: |
           set -uo pipefail
           npm i -g jscpd --silent 2>/dev/null || true
           command -v jscpd >/dev/null || { echo "jscpd 不可用，跳过"; exit 0; }
-          echo "===== C++（threshold 5%）====="
+          echo "jscpd version: $(jscpd --version 2>/dev/null || echo unknown)"
+          echo "===== C++ strict（threshold 5%）====="
           jscpd container/core/hook/src/main/cpp --min-tokens 60 --threshold 5 \
             --reporters console --silent 2>&1 | tail -25 || true
-          echo "===== Kotlin（threshold 5%）====="
+          echo "===== Kotlin strict（threshold 5%）====="
           jscpd container/core --pattern '**/*.kt' --min-tokens 80 --threshold 5 \
             --reporters console --silent 2>&1 | tail -25 || true
+          echo "===== Kotlin weak（忽略标识符差异，抓同名不同实现）====="
+          jscpd container/core --pattern '**/*.kt' --min-tokens 30 --threshold 5 \
+            --mode weak --reporters consoleFull 2>&1 | tail -120 || true
 
       - name: Verify "(deleted)" suffix length (evidence + regression guard)
         working-directory: sensor
