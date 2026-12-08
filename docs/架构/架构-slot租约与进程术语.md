@@ -17,22 +17,46 @@
 | **instance（实例）** | 一次"安装"产生的记录：独立数据目录、独立 slot、独立 CL | `instanceId`（`pkg_<epochMillis>`） | `VirtualEngine._installedApps` | `installApp`：`"${packageName}_${System.currentTimeMillis()}"` |
 | **slot（槽）** | 进程槽 `0..9`，对应 manifest 的 `:pN` 与 stub 组件族 `P<N>$*` | slot 号 | `VirtualProcessManager` + `SlotLeaseRegistry` | `MAX_PROCESS_SLOTS = 10`（`ProcessSlot.kt`） |
 | **process（进程）** | 系统进程（`:pN`），**一个 slot 最多一个** | pid；系统面名 `com.nextvm.app:pN` | 系统 | manifest `android:process=":pN"` |
-| **lease（租约）** | 一个 instance 占用一个 slot 的凭证：`slot + stubClassName + taskId(首次)` | `instanceId` | `SlotLeaseRegistry`（主进程内存） | `SlotLease(slot, instanceId, stubClassName, acquiredAtMs, taskId)` |
+| **lease（租约）** | 一个 instance 占用一个 slot 的**会话凭证**：`slot + stubClassName + taskId(首次)` | `instanceId` | `SlotLeaseRegistry`（主进程内存） | `SlotLease(slot, instanceId, stubClassName, acquiredAtMs, taskId)` |
+| **stub 占用** | 一个 **stub 类名**被某个 instance 借走的记录（**1:N** —— 同一 instance 多次"长按新开"各占一个） | `stubClassName` | `SlotLeaseRegistry.leasesByStub` | `StubLease(stubClassName, slot, instanceId, acquiredAtMs)` |
 | **session（会话）** | 一个 stub 组件上的一个运行着界面的窗口（= 一个系统 task） | `taskId` | 系统 AMS（`AppTask`） | `SlotStatus.tasks: List<TaskRef>` |
 | **task** | AMS 的 Task：1 个 base Intent（stub 组件）+ N 个 Activity | `taskId` | 系统 | `TaskSnapshot/TaskRef` |
 | **stub 组件** | manifest 预声明的替身组件（`P1$Standard00`），带独立 `taskAffinity` | 类名 | manifest + `StubRegistry` | `StubRegistry.candidatesFor()` |
 
-### 数量关系（不变量）
+### 数量关系（**区分"当前实现"与"设计必然"**）
 
 ```
-slot  : process   = 1 : (0..1)     一个槽最多一个系统进程
-instance : slot   = 1 : 1          一个实例只占一个槽（L2 冲突时可能被误配成多个实例同槽）
-instance : lease  = 1 : (0..1)     没开过 = 无租约
-lease    : session = 1 : (1..N)    同一进程里可以开多个窗口（task）
-session  : task   = 1 : 1
+slot  : process   = 1 : (0..1)      设计必然：一个槽最多一个系统进程
+instance : slot   = 1 : 1           **当前实现**。设计上可为 1:N（同 app 多实例共享进程，
+                                    见 计划-第二阶段-进程与生命周期治理.md §14，需白名单开关）
+instance : lease  = 1 : (0..1)      没开过 = 无租约
+instance : stub   = 1 : (0..N)      **1:N**（2026-12-08 M1 起有索引；此前除最后一个外全部失联）
+lease    : session = 1 : (1..N)     同一进程里可以开多个窗口（task）
+session  : task   = 1 : 1           （AMS 侧）
 ```
 
-**关键区分**：**租约是"占槽凭证"，不是"会话清单"**。同一 instance 连按"启动新实例"会开多个 task，它们**共享同一租约/同一进程**，只有系统 task 列表能数清会话数（`SlotStatus.tasks`）。
+**两个关键区分**：
+
+1. **租约是"占槽凭证"，不是"会话清单"**。同一 instance 连按"启动新实例"会开多个 task，
+   它们**共享同一租约 / 同一进程**，只有系统 task 列表能数清会话数（`SlotStatus.tasks`）。
+2. **租约（1:1）与 stub 占用（1:N）是两回事**（2026-12-08 更正）。此前只有租约、没有 stub 索引，
+   所以"长按新开 5 次"占的 5 个 stub 里，只有最后 1 个有记录指向 ⇒ 关一个窗口还不掉
+   （实测见 `输出/记录/记录-20261203-槽位与路由缺陷.md` §十三）。
+
+### 1.4 "槽位"这个名字的现状（2026-12-08）
+
+**`slot N ≡ com.nextvm.app:pN`，没有第三个东西。** "槽位"只是"宿主进程位号"的抽象名。
+
+**改名计划**（`计划-第二阶段-进程与生命周期治理.md` §12.3–12.6）：
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| **R1** | 只改**类型名 / 函数名 / 属性名**（`SlotLease→ProcessLease` 等），**字符串一律不动** | 未做（不紧急） |
+| **R2** | 改 stub 类名/manifest 时**同步 manifest + `parseSlotFromProcessName` 正则 + CI 守卫** | 未做 |
+| **R3** | 改诊断 tag（`S slot …`）时**同步探针 + 文档** | 未做 |
+| **永不改** | `Intent` extra key `"_nextvm_process_slot"` / native 统计字段 `slots=%d` / SIM 卡槽的 `getImeiForSlot` 等 / ring 槽 / 结构偏移 `slot80_zero` / ELF `dyn_jump_slot` | — |
+
+**⇒ 在此之前，本文档标题与代码里的 `slot` 保留原名**，读者按"宿主进程位号"理解即可。
 
 ### 1.5 原有命名（代码为准，**不要另造符号**）
 
