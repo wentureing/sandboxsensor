@@ -1,0 +1,130 @@
+diff --git a/app/src/main/java/com/nextvm/app/CmdReceiver.kt b/app/src/main/java/com/nextvm/app/CmdReceiver.kt
+index ad84284..f915b09 100644
+--- a/app/src/main/java/com/nextvm/app/CmdReceiver.kt
++++ b/app/src/main/java/com/nextvm/app/CmdReceiver.kt
+@@ -142,6 +142,21 @@ class CmdReceiver : BroadcastReceiver() {
+                 DiagnosticsHolder.stage("slot", "launch-new pkg=$pkg instance=${app.instanceId} -> $r")
+             }
+ 
++            ACTION_BRING_TO_FRONT -> {
++                // 切前台。--ei taskId 可指定窗口；不传则取该实例的第一个窗口。
++                val instance = intent.getStringExtra("instance")
++                if (instance.isNullOrBlank()) {
++                    Log.w(TAG, "BRING_TO_FRONT: missing --es instance")
++                    return
++                }
++                val taskId = intent.getIntExtra("taskId", 0)
++                val front = engine.bringToFront(instance, taskId)
++                DiagnosticsHolder.stage(
++                    "slot",
++                    "cmd-bring-to-front instance=$instance requested=$taskId front=$front",
++                )
++            }
++
+             ACTION_RECONCILE -> {
+                 // 手动触发一次全量惰性回收，用于验证"STALE 是否被清掉"，不必等下一次 LAUNCH。
+                 // 只读语义不变：它做的仍然是 releaseSlots 那套（清 task → 释放租约 → 还 stub + 释放槽位）。
+@@ -626,6 +641,15 @@ class CmdReceiver : BroadcastReceiver() {
+          * `adb shell am broadcast -n com.nextvm.app/.CmdReceiver -a com.nextvm.cmd.RECONCILE`
+          */
+         const val ACTION_RECONCILE = "com.nextvm.cmd.RECONCILE"
++        /**
++         * 把实例的窗口切到前台。
++         *
++         * `adb shell am broadcast -n com.nextvm.app/.CmdReceiver \
++         *     -a com.nextvm.cmd.BRING_TO_FRONT --es instance <id> [--ei taskId N]`
++         *
++         * 不传 `taskId` 时取该实例的第一个窗口（多窗口精确选择排在"多任务适配"，不紧急）。
++         */
++        const val ACTION_BRING_TO_FRONT = "com.nextvm.cmd.BRING_TO_FRONT"
+         const val ACTION_UNINSTALL = "com.nextvm.cmd.UNINSTALL"
+         const val ACTION_STOP = "com.nextvm.cmd.STOP"
+         /**
+diff --git a/core/binder/src/main/java/com/nextvm/core/binder/proxy/ActivityBinderWrap.kt b/core/binder/src/main/java/com/nextvm/core/binder/proxy/ActivityBinderWrap.kt
+index b8c61df..cd2186f 100644
+--- a/core/binder/src/main/java/com/nextvm/core/binder/proxy/ActivityBinderWrap.kt
++++ b/core/binder/src/main/java/com/nextvm/core/binder/proxy/ActivityBinderWrap.kt
+@@ -397,10 +397,23 @@ class ActivityBinderWrap private constructor(
+         val proxy = ActivityManagerProxy.activeInstance
+         val rewritten = proxy?.rewriteGuestStartIntent(intent)
+         if (rewritten == null) {
++            // L2 观测（零行为变化）：一次打点就能看到 AMS `computeTargetTask()` 的全部输入。
++            // 判据对应 AOSP android15-release ActivityStarter:
++            //   ① resultTo==null && NEW_TASK  ⇒ return null ⇒ **新建 task** ⇒ START_SUCCESS
++            //   ② resultTo!=null (mSourceRecord) ⇒ 复用源 task ⇒ 可能 START_DELIVERED_TO_TOP(3)
++            //   ③ 无 NEW_TASK ⇒ 走 else 分支 ⇒ top!=null 时复用已有 task ⇒ 同样可能 code=3
+             trace(
+                 "start seen, not rewritten: cmp=" + intent.component +
+                     " proxyPresent=" + (proxy != null) +
+-                    " apps=[" + (proxy?.debugVirtualAppKeys() ?: "-") + "]"
++                    " apps=[" + (proxy?.debugVirtualAppKeys() ?: "-") + "]" +
++                    " flags=0x" + Integer.toHexString(intent.flags) +
++                    " newTask=" + ((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0) +
++                    " singleTop=" + ((intent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0) +
++                    " clearTop=" + ((intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0) +
++                    " resultTo=" + (resultTo != null) +
++                    " requestCode=" + requestCode +
++                    " slot=" + intent.getIntExtra(VirtualIntentExtras.PROCESS_SLOT, -1) +
++                    " instance=" + intent.getStringExtra(VirtualIntentExtras.INSTANCE_ID)
+             )
+             data.setDataPosition(0)
+             val ok = real.transact(code, data, reply, flags)
+diff --git a/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt b/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt
+index cc2d78d..f7dcf97 100644
+--- a/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt
++++ b/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt
+@@ -1419,25 +1419,33 @@ class VirtualEngine @Inject constructor(
+         return closed
+     }
+ 
+-    /** 把该实例当前会话的 task 带到前台（UI 的"进入"）；返回是否真的成功。 */
++    /**
++     * 把该实例的窗口切到前台。`taskId` 传 0 时取该实例的**第一个**窗口。
++     *
++     * 多窗口精确选择（按 `lastActiveTime` 挑最近活动的那个）排在"多任务适配"，见
++     * `计划-第二阶段-进程与生命周期治理.md` §13.2 P3，本轮不做。
++     *
++     * @return 实际切到前台的 taskId；0 = 失败（无租约 / 无窗口 / moveToFront 失败）
++     */
+     @Synchronized
+-    fun bringToFront(instanceId: String): Boolean {
++    fun bringToFront(instanceId: String, taskId: Int = 0): Int {
+         val lease = slotLeases.byInstance(instanceId)
+         if (lease == null) {
+             DiagnosticsHolder.stage("slot", "bringToFront no-lease instance=$instanceId")
+-            return false
++            return 0
+         }
+-        val st = slotStatus().firstOrNull {
++        val st = slotStatus(force = true).firstOrNull {
+             it.slot == lease.slot && it.instanceId == instanceId
+         }
+-        val taskId = st?.taskId ?: 0
+-        val ok = bringTaskToFront(taskId)
++        val target = if (taskId > 0) taskId else st?.taskId ?: 0
++        val ok = bringTaskToFront(target)
+         // UI 的"Bring to front"成败必须落盘：否则按钮只弹提示、看不出到底有没有生效
+         DiagnosticsHolder.stage(
+             "slot",
+-            "bringToFront instance=$instanceId slot=${lease.slot} task=$taskId ok=$ok",
++            "bringToFront instance=$instanceId slot=${lease.slot} " +
++                "task=$target candidates=${st?.tasks?.map { it.taskId }} requested=$taskId ok=$ok",
+         )
+-        return ok
++        return if (ok) target else 0
+     }
+ 
+     /**
+diff --git a/feature/settings/src/main/java/com/nextvm/feature/settings/ui/ProcessSlotsViewModel.kt b/feature/settings/src/main/java/com/nextvm/feature/settings/ui/ProcessSlotsViewModel.kt
+index 7ee1045..c4ad60b 100644
+--- a/feature/settings/src/main/java/com/nextvm/feature/settings/ui/ProcessSlotsViewModel.kt
++++ b/feature/settings/src/main/java/com/nextvm/feature/settings/ui/ProcessSlotsViewModel.kt
+@@ -63,7 +63,7 @@ class ProcessSlotsViewModel @Inject constructor(
+             is Intent.Refresh -> refresh()
+             is Intent.BringToFront -> {
+                 val id = intent.instanceId ?: return
+-                act("Brought slot to front") { engine.bringToFront(id) }
++                act("Brought instance to front") { engine.bringToFront(id) > 0 }
+             }
+             is Intent.CloseWindow -> act("Closed window ${intent.taskId}") {
+                 engine.closeWindow(intent.taskId)
