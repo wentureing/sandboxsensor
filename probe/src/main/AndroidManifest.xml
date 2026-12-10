@@ -38,6 +38,30 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!--
+          X1 / X2 单测入口（2026-12-10 activity 分割）。
+
+          原先 X1/X2 只能在 ProbeRunner 里跟着整个 suite 跑，命令无法单独触发。
+          拆成独立 Activity 后，用 LAUNCH_ACTIVITY 指定 activity 类名即可单独跑：
+            ProbeX1Activity  -> 只测显式跨 guest 启动
+            ProbeX2Activity  -> 只测隐式 ACTION_VIEW + data
+
+          注意：ProbeRunner 里的 X1/X2 **保留不动**（golden 108 项不变），
+          两个入口的差别只在 startActivity 的上下文（Activity 有 mSourceRecord，Provider 没有）。
+
+          exported=true 才能被 am start 直接拉起。
+        -->
+        <activity
+            android:name=".ProbeX1Activity"
+            android:exported="true"
+            android:icon="@android:drawable/sym_def_app_icon"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name=".ProbeX2Activity"
+            android:exported="true"
+            android:icon="@android:drawable/sym_def_app_icon"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!--
           X3 跨 guest 调起 + 回调验证（2026-12-08）。
 
           ProbeX3Activity        发起方：startActivityForResult(目标包名的 ProbeX3ResultActivity)
@@ -45,7 +69,7 @@
 
           为什么两个包名：容器按**包名**解析启动目标（rewriteGuestStartIntent →
           virtualApps[pkg]），同一个 APK 装两次包名相同 ⇒ 无法构造跨实例调用。
-          所以探针要出第二个变体 com.sandbox.probe2。
+          所以探针要出第二个变体 com.sandbox.probe.p2。
 
           两个 Activity 都必须 exported：跨包名调用。
           用 am start 显式指定 Activity 即可只跑这一项，不触发 ProbeProvider 的全量 runner。
