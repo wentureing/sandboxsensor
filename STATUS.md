@@ -100,7 +100,7 @@
 | --- | --- | --- |
 | **0（最优先）** | **重构阶段一**（`docs/计划/计划-重构阶段一-钩子注入收敛与启动链拆分.md`） | **第一件：`handleStartActivity` 拆分**（CCN=31；`onGuestStarted` 漏挂就发生在这段的"主路径 vs 兜底路径"）。**第二件：`EngineHooks` 降级为私有函数**（8 个注入点，规模不足以独立模块；运行时断言与静态检查已由本轮插桩 + CI 覆盖） |
 | **1** | **阶段二：`InstanceRuntime` 状态收敛** | 五份状态（`processSlot` / `slots[]` / `SlotLeaseRegistry` / `StubRegistry.inUseStubs` / `runningApps`）收敛 ⇒ **D-4 孤儿的终结**。收敛时一并解决 `candidatesFor` + `markInUse` 的竞态（`§17.10`） |
-| **2** | **D-3 `uninstallApp` 不杀进程** | `killed=0/0`；`oat/` 缓存不回收。用户定"不紧急" |
+| **2** | **D-3 `uninstallApp`** | **2026-12-10 实测修正**：运行中卸载 `killed=1/1`、进程确实退出（`pidof` 空）⇒ **"不杀进程"的旧结论作废**（那次 `killed=0/0` 是进程本来没跑）；**仅剩 `apks/oat/` 的 `.cur.prof` 不回收**（3 个已卸载实例残留）。见 `记录-交接-20261210.md` §6.3 |
 | **3** | **D-2 guest 能读容器真实目录** | 设计边界（`File.exists("/data/data/com.nextvm.app")` 即可判定）；只记录不改 |
 | 4 | L2 两实例共用 slot | 属多实例缺口；用户已同意顺序但**暂缓** |
 | 5 | WebView MIME | 未解决（两种出路均未做） |

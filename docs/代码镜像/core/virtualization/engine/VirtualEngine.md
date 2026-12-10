@@ -1,7 +1,8 @@
 # VirtualEngine（代码镜像）
 
-> 路径：`core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt`（**2906 行，68 个函数**）
-> 核实基准：容器 `baseline-v150` @ `2e05104` / 2026-12-10
+> 路径：`core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt`（**2958 行，74 个函数**）
+> 核实基准：容器 `baseline-v150` @ **`552280b` + `bindEngineHooks()`** / 2026-12-10
+> 行号口径（用户 2026-12-10）：**不要求每时每刻精确**，只在重要开发阶段核对；本文档的价值在**语义正确**。
 
 ## 职责
 
@@ -24,8 +25,7 @@
 | 4 | 9 个 framework service | — |
 | 5 | 35 个系统服务代理 | — |
 | **5.5** | `BinderProxyManager.installAllProxies()` | **`ActivityManagerProxy.activeInstance` 在这一步才被 set** |
-| **5.5 之后** | **注入 `stubAllocator` / `onGuestStarted`** | ✅ 正确位置；放 Step 3 会静默失败（2026-12-10 实测） |
-| 5.6 / 5.7 | GMS router 接到 AM proxy / SystemServiceProxy | — |
+| **5.5 之后** | **`bindEngineHooks()`**：4 项一次绑完（`stubAllocator` / `onGuestStarted` / 2 × GMS router） | ✅ 唯一正确位置；放 Step 3 会静默失败（2026-12-10 实测，`§17.11`）。原 `Step 5.6 / 5.7` 已并入此处 |
 | 6 | `ContentResolverProxy.install` | — |
 | 7 | native PLT hooks | — |
 | 8–14b | identity / anti-detection / lifecycle / resource / config / multi-process / window / network | — |
@@ -72,6 +72,12 @@
 | `hookStage(msg)` | 1342 | **同时**写 `Timber`（→ `debug-trace.log`，跨进程）与 `DiagnosticsHolder.stage`（→ `checks.log`，仅装了 sink 的进程） |
 | `hookError(msg, cause)` | 1347 | 同上，error 级 |
 
+### 钩子绑定（**唯一入口**）
+
+| 函数 | 行 | 作用 | 关键点 |
+| --- | --- | --- | --- |
+| `bindEngineHooks()` | 1320 | 把本引擎的回调/路由挂到其它对象上（**4 项**） | 必须晚于 Step 5.5；每次绑定打 `bind-*` 双写点；静态守卫 `tools/lint/check-injection-points.mjs` |
+
 ## 偏差登记
 
 | 偏差 | 内容 | 判定 | 观测 |
@@ -80,10 +86,11 @@
 | **`uninstallApp` 不 SIGKILL** | 旧进程活到容器重启（`killed=0/0`） | **待修偏差**（用户定"不紧急"，`§17.5` D-3） | `released stubs slot=N killed=0/0` |
 | **`hookStage` 双写** | 只有 `Timber` 才能跨进程 | 必要偏差 | `debug-trace.log` 与 `checks.log` 都有 |
 | **`reconcileSlots` 先收养后回收** | 顺序反了会把已能收养的孤儿当 STALE 回收 | 必要偏差 | `adopted orphan` 在 `reclaimed stale` 之前 |
+| **4 个注入点仍留在 `initialize()` 原位**（未收进 `bindEngineHooks()`） | `DiagnosticsHolder.install`（必须最早）/ `ActivityBinderWrap.install`（须在 AMS 注入前）/ `contentResolverProxy.install`（Step 6）/ `ActivityThreadHook.install`（Step 15，须最晚）—— 一次搬完会破坏"最早/最晚"时序 | 必要偏差 | 三项 `S hook bind-*` 可见；这 4 项各自的原有 Step 打点仍在 |
 
 ## 约束与坑
 
-1. **注入点必须在 Step 5.5 之后**：`ActivityManagerProxy.activeInstance` 由 `installAllProxies()` 创建的实例在 `init {}` 里设置；更早注入时 `?.let` 会静默跳过。
+1. **注入点必须在 Step 5.5 之后**：`ActivityManagerProxy.activeInstance` 由 `installAllProxies()` 创建的实例在 `init {}` 里设置；更早注入时 `?.let` 会静默跳过。**8 个注入点里只有 4 个**能收进 `bindEngineHooks()`，另 4 个的 Step 约束见「偏差登记」。
 2. **`slotStatus(force=true)` 是重操作**：读 `/proc` + AMS task 列表。Binder 热路径（`onGuestStarted`）里必须**异步 + 防抖**（现为 2s）。
 3. **`@Synchronized` 的可重入性**：`reconcileSlots` / `adoptOrphans` / `slotStatus` 都是 `@Synchronized`，同线程嵌套调用安全，但**跨线程持锁做 I/O 会阻塞**。
 4. **`hookStage` 不能替代 `GuestBreadcrumb`**：后者绑当前进程 filesDir 并进 golden 契约，本类事件不该污染 C1–C12。
