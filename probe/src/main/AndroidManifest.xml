@@ -38,6 +38,30 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!--
+          X3 跨 guest 调起 + 回调验证（2026-12-08）。
+
+          ProbeX3Activity        发起方：startActivityForResult(目标包名的 ProbeX3ResultActivity)
+          ProbeX3ResultActivity  被调方：setResult(RESULT_OK, seq) 后 finish
+
+          为什么两个包名：容器按**包名**解析启动目标（rewriteGuestStartIntent →
+          virtualApps[pkg]），同一个 APK 装两次包名相同 ⇒ 无法构造跨实例调用。
+          所以探针要出第二个变体 com.sandbox.probe2。
+
+          两个 Activity 都必须 exported：跨包名调用。
+          用 am start 显式指定 Activity 即可只跑这一项，不触发 ProbeProvider 的全量 runner。
+        -->
+        <activity
+            android:name=".ProbeX3Activity"
+            android:exported="true"
+            android:icon="@android:drawable/sym_def_app_icon"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name=".ProbeX3ResultActivity"
+            android:exported="true"
+            android:icon="@android:drawable/sym_def_app_icon"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!--
           UiTestActivity（v1.5+）：纯 UI 排查页。
           只显示可长按选中的文本，不跑任何虚拟环境检查，也不自动 finish。
 

@@ -67,6 +67,29 @@ android {
         }
     }
 
+    /**
+     * X3（跨 guest 调起 + 回调）需要两个**不同包名**的探针：
+     * 容器按包名解析启动目标（`rewriteGuestStartIntent` → `virtualApps[pkg]`），
+     * 同一个 APK 装两次包名相同 ⇒ 只能命中一个实例，无法构造跨实例调用。
+     *
+     * - `main`  → `com.sandbox.probe`
+     * - `p2`    → `com.sandbox.probe2`（`applicationIdSuffix = "2"`；`namespace` 不变，类名保持一致）
+     *
+     * 构建：`:probe:assembleMainRelease` / `:probe:assembleP2Release`
+     */
+    flavorDimensions += "variant"
+    productFlavors {
+        create("main") {
+            dimension = "variant"
+            applicationIdSuffix = ""
+        }
+        create("p2") {
+            dimension = "variant"
+            applicationIdSuffix = ".p2"
+            versionNameSuffix = "-p2"
+        }
+    }
+
     // 显式签名：不依赖 AGP 对 ~/.android/debug.keystore 的隐式推断
     signingConfigs {
         if (hasFixedKeystore) {

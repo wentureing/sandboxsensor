@@ -141,6 +141,8 @@ jobs:
           echo "ABI=$PROBE_ABI"
           # 用 wrapper 构建：Gradle 发行版落在 ~/.gradle/wrapper/dists（已纳入固定 key 缓存）
           chmod +x ./gradlew
+          # 两个 flavor 都要出：main = com.sandbox.probe；p2 = com.sandbox.probe.p2
+          # （X3 跨 guest 调起+回调需要两个不同包名，容器按包名解析启动目标）
           ./gradlew :probe:assembleDebug -PprobeAbi="$PROBE_ABI" --no-daemon --stacktrace
 
       # 构建后校验签名，与容器 workflow 同款
@@ -148,8 +150,9 @@ jobs:
         run: |
           set -euo pipefail
           KS_PATH="$GITHUB_WORKSPACE/debug.keystore"
-          APK=$(find probe/build/outputs/apk -name '*.apk' | head -1)
-          echo "APK=$APK"
+          # 有两个 flavor（main / p2）的产物，全部校验，不要 head -1 只取一个
+          APKS=$(find probe/build/outputs/apk -name '*.apk' | sort)
+          echo "APKs:"; echo "$APKS"
           # 两个工具的输出格式不同：keytool 带冒号（60:AD:A6:...），
           # apksigner 不带冒号（60ADA69E...）。必须归一化后再比，否则必然误报漂移。
           KS_FP=$(keytool -list -v -keystore "$KS_PATH" -storepass android -alias androiddebugkey 2>/dev/null \
@@ -159,18 +162,22 @@ jobs:
             echo "::warning::apksigner 未找到，跳过签名校验"
             exit 0
           fi
-          APK_FP=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null \
-                    | grep -i 'SHA-256 digest' | head -1 | sed 's/.*: *//' | tr -d ':' | tr 'a-f' 'A-F')
           echo "keystore=$KS_FP"
-          echo "apk     =$APK_FP"
-          if [ "$KS_FP" != "$APK_FP" ]; then
-            echo "::error::探针签名漂移！keystore=$KS_FP apk=$APK_FP"
-            exit 1
-          fi
+          while read -r APK; do
+            [ -n "$APK" ] || continue
+            APK_FP=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null \
+                      | grep -i 'SHA-256 digest' | head -1 | sed 's/.*: *//' | tr -d ':' | tr 'a-f' 'A-F')
+            echo "apk($APK) = $APK_FP"
+            if [ "$KS_FP" != "$APK_FP" ]; then
+              echo "::error::探针签名漂移！keystore=$KS_FP apk=$APK apk_fp=$APK_FP"
+              exit 1
+            fi
+          done <<< "$APKS"
           echo "::notice::探针签名一致（install -r 可用）"
 
       # 产物体面化：不要 app-debug.apk 这种通用名，也不要在 artifact 里带多级目录
       # 2026-11-29 起带分支名：probe-<branch>-<sha>-<abi>.apk
+      # 2026-12-08 起额外出 probe2-*（p2 flavor，包名 com.sandbox.probe.p2，供 X3 跨 guest 用）
       - name: Stage artifact
         id: stage
         run: |
@@ -178,15 +185,31 @@ jobs:
           SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
           BRANCH="$(echo "${GITHUB_REF_NAME:-main}" | tr '/' '_')"
           mkdir -p out
-          SRC="$(ls probe/build/outputs/apk/debug/*.apk | head -n1)"
+          SRC="$(ls probe/build/outputs/apk/debug/*-main-debug.apk 2>/dev/null | head -n1)"
+          if [ -z "$SRC" ]; then
+            echo "::error::未找到 main flavor 产物（期望 *-main-debug.apk）"
+            ls -R probe/build/outputs/apk || true
+            exit 1
+          fi
           DST="out/probe-${BRANCH}-${SHA}-${PROBE_ABI}.apk"
           cp "$SRC" "$DST"
+          SRC2="$(ls probe/build/outputs/apk/debug/*-p2-debug.apk 2>/dev/null | head -n1)"
+          DST2=""
+          if [ -n "$SRC2" ]; then
+            DST2="out/probe2-${BRANCH}-${SHA}-${PROBE_ABI}.apk"
+            cp "$SRC2" "$DST2"
+          else
+            echo "::warning::未找到 p2 flavor 产物，X3 跨 guest 验证会缺一方"
+          fi
           # 产物约定：文件名必须 .apk 结尾
-          case "$DST" in
-            *.apk) ;;
-            *) echo "::error::artifact must end with .apk: $DST"; exit 1 ;;
-          esac
+          for f in "$DST" ${DST2:+"$DST2"}; do
+            case "$f" in
+              *.apk) ;;
+              *) echo "::error::artifact must end with .apk: $f"; exit 1 ;;
+            esac
+          done
           echo "path=$DST" >> "$GITHUB_OUTPUT"
+          test -n "$DST2" && echo "path2=$DST2" >> "$GITHUB_OUTPUT" || true
           ls -lh out
           echo "=== native libs (16KB 对齐检查) ==="
           find probe/build -name 'libprobe.so' -exec ls -lh {} \; || true
