@@ -218,48 +218,71 @@
 | **T-1** | 把 `SystemServiceProxyManager` 的 `proxyDefaultFor`（17 NLOC / CCN 18）抽成纯函数 + 单测 | 纯 JVM 测 5 类返回值的默认值 |
 | **T-2** | `ActivityBinderWrap.handleStart`（173 NLOC）的**参数改写决策**外移（像 `rewriteTarget` 那样） | 改写前后 Intent 的纯函数测试 |
 
-#### 1.11.3 缺口三：重复实现 —— **计划里零批次**，而实际有 30 组
+#### 1.11.3 缺口三：重复实现 —— **计划里零批次**，但「该不该消除」要按文档分类
 
-CI 的 jscpd 只能抓到"token 数 ≥30"的复制；**2 行的短复制全漏**。本次新增 `tools/metrics/dup-funcs.mjs` 后实测：
+CI 的 jscpd 只能抓 token ≥30 的复制；**2 行的短复制全漏**。新增 `tools/metrics/dup-funcs.mjs` 后实测：
 
 ```
 Kotlin 函数: 1962 个，文件: 212 个
 同签名 + 同实现体: 30 组 / 涉及 72 处 / 可消除约 170 行（保留 1 份）
 ```
 
-最刺眼的几组：
+**但"能删"不等于"该删"。** 按 `架构-迭代史与设计意图.md`（12 条「已做过不要再做」）与
+`调研-重复定义与代码膨胀-20261130.md`（已有分类）的判据，逐组定性：
 
-| 函数 | 份数 | 位置 | 备注 |
+| 组 | 份数 | 定性 | 依据 |
 | --- | --- | --- | --- |
-| **`invokeOriginal(method, args)`** | **13** | `ActivityManagerProxy` / `PackageManagerProxy` / `SystemServiceProxyManager`（11 处内部类） | 实现体一字不差：`method.invoke(original, *args)` |
-| `nestedKeys(key)` | 2（20 行） | `ActivityManagerProxy` / `LoginProbes` | Bundle 取值格式化 |
-| `luhnCheckDigit(number)` | 2（14 行） | `SystemServiceProxyManager` / `IdentitySpoofingEngine` | 同一算法两份 |
-| `getBitmap(icon)` | 2（15 行） | `ShortcutInfoSanitizer` / `ShortcutProbe` | 同模块内复制 |
-| **`fieldOf(cls, name)`** | 2（11 行） | `diag/Reflect.kt` / `StateProbe` | **违反既有约定**：`Reflect.kt` 本应是唯一实现 |
-| `findFieldInHierarchy` | 2（11 行） | `ActivityBinderWrap` / `WebViewWarmup` | 与 `fieldOf` 同职责 |
-| `persist()` / `freshLoad()` | 各 2 | `NotifPolicy` / `PathSpoofConfig` | 策略类同构 |
+| **`invokeOriginal(method, args)`** | **13** | **上游模板批量生成 ⇒ 不单独改，并入 S-1** | 11 处在 `SystemServiceProxyManager` 的独立 handler 内部类里；调研 §五 结论 3：「同模板批量生成……不是失控，是**没有抽象**」。抽基类要动 13 个类的继承结构 |
+| **`fieldOf(cls, name)`** | 2 | ✅ **可消除**（违反自家约定） | `diag/Reflect.kt` 的 KDoc 明写「诊断代码**共用一份**」；`StateProbe` 又复制一份。两者同模块（`internal` 可见） |
+| `findFieldInHierarchy` | 2 | ❌ **不能合并**（跨模块） | `ActivityBinderWrap`（`core:binder` L3）与 `WebViewWarmup`（`core:virtualization` L4）。合并会让 binder 反向依赖 virtualization ⇒ **分层约束优先于消除重复** |
+| `luhnCheckDigit` | 2 | ⏸ **不轻动**（跨模块 + 上游未完成） | `SystemServiceProxyManager`(binder) 与 `IdentitySpoofingEngine`(hook) 各一份；要合并得挪到 `core:model`，属"上游没有抽象"的遗留 |
+| `getBitmap(icon)` | 2 | ❌ **故意重复，保留** | `ShortcutProbe` 是 v110/v112 的 **gate witness**，KDoc 明写"bypasses Timber entirely"——**诊断不能依赖被测代码**，否则测的是自己 |
+| `nestedKeys(key)` | 2 | ❌ **故意重复，保留** | 另一份在 `LoginProbes` 内是**局部函数**，同属诊断独立实现 |
+| `persist()` / `freshLoad()` | 各 2 | ⏸ **低优先** | `NotifPolicy` / `PathSpoofConfig` 两个策略类同构；抽基类收益小、会让两个策略类绑在一起 |
 
-**⇒ 补批次 D（重复消除，低风险、可插队）**：
+**⇒ 按"能删 + 该删"收敛后，30 组里真正可动的只有 1 组（`fieldOf`）+ 上游抽象（并入 S-1）。**
+
+**⇒ 修正我之前的判断**（诚实记录）：
+
+| 我先前说 | 文档纠正 |
+| --- | --- |
+| "D-1：`invokeOriginal` ×13 → 一个内部函数，40 行零风险" | **错**：那是 13 个独立 handler 类的模板，抽公共基类属于 S-1 的工作量，不是"零风险小改" |
+| "D-3：`nestedKeys` / `getBitmap` 抽公共工具" | **错**：这两组是**诊断刻意独立**（规则 14：探针只读观测，不能依赖被测实现） |
+| "D-2：`findFieldInHierarchy` 也收敛" | **错**：跨模块，合并会制造逆向边（CI 的 `module-deps` 门禁会直接红） |
+
+**⇒ 处置（替代原 D 批）**：
 
 | 批 | 动作 | 判据 |
 | --- | --- | --- |
-| **D-1** | `invokeOriginal` ×13 → 抽 `binder/proxy/InvokeSupport.kt` 一个内部函数，13 处改一行调用 | 行为等价（同实现体）；13 处调用点编译过 |
-| **D-2** | `fieldOf` / `findFieldInHierarchy` → 统一到 `diag/Reflect.kt`（既有"唯一实现"约定） | `grep "fun fieldOf"` 只剩 1 处 |
-| **D-3** | `luhnCheckDigit` / `getBitmap` / `nestedKeys` / `persist` / `freshLoad` 按模块抽公共工具 | `dup-funcs.mjs` 组数下降 |
-| **D-4** | `dup-funcs.mjs` 接 CI（report only） | 每次 PR 能看到"又复制了几处" |
+| **D-1′** | `StateProbe.fieldOf` → 改用 `diag/Reflect.fieldOf`（删 11 行） | `grep "fun fieldOf"` 只剩 1 处；`StateProbe` 行为不变 |
+| **D-2′** | `invokeOriginal` ×13 的收敛**并入 S-1**（拆代理族时统一基类） | S-1 完成后该组消失，不单独立项 |
+| **D-3′** | `dup-funcs.mjs` 接 CI（report only），**只报告不判定** | 每次 PR 能看到组数变化；不做 `--strict` |
+| — | 诊断独立实现（`getBitmap`/`nestedKeys`）与跨模块重复（`findFieldInHierarchy`/`luhnCheckDigit`） | **在各自镜像文档「偏差登记」写一行"必要重复 + 原因"**，避免下次又当新问题 |
 
-**目标**：`dup-funcs` 从 **30 组 → ≤15 组**（先消灭 13 份 `invokeOriginal` + 2 处 `fieldOf` 就过半）。
+**目标**：`dup-funcs` 从 30 组降到 **29 组**（只消灭 `fieldOf`）—— **不是 15 组**。
+**理由**：这个项目的重复大多是"上游未抽象"或"诊断刻意独立"，**为数字好看去合并会违反分层与诊断独立性**。
 
 #### 1.11.4 排期（插进现有顺序）
 
 ```
 现在        M3-2 影子双写（core:virtualization，动 VirtualEngine）
-可并行      D-1 / D-2 / D-3（core:binder + core:virtualization/diag，与 M3 不冲突）
-M3-4 之后   S-2（拆 VirtualEngine）、S-1（拆 SystemServiceProxyManager）
+可并行      D-1′（StateProbe.fieldOf，删 11 行，与 M3 不冲突）
+M3-4 之后   S-2（拆 VirtualEngine）、S-1（拆 SystemServiceProxyManager，顺带收 invokeOriginal ×13）
 随时        S-3（判定 4 个无归属文件）、T-1 / T-2
+不做        D-3′ 之外的重复消除（诊断独立 / 跨模块重复一律保留并登记）
 ```
 
-**⇒ 建议下一轮先做 D-1 + D-2**：一共约 40 行改动、零行为变化、直接把"重复 13 份 + 违反唯一实现约定"这两个最刺眼的问题消掉，并且 `dup-funcs.mjs` 会立刻从 30 组降到 ~27 组（可见收益）。
+**⇒ 建议下一轮先做 D-1′**：只有 11 行、零行为变化、消灭"违反自家唯一实现约定"这一处；
+其余重复按 §1.11.3 的分类**保留或并入 S-1**，不为数字好看去合并。
+
+#### 1.11.5 判断重复可否消除的四问（新增，防止下次再误判）
+
+| # | 问 | 若"是" |
+| --- | --- | --- |
+| 1 | 是不是**诊断/探针**代码？（`diag/*`、`ShortcutProbe`、gate witness） | **保留** —— 探针必须独立于被测实现，否则测的是自己 |
+| 2 | 合并会不会造成**跨层依赖**？（如 binder → virtualization） | **保留** —— 分层优先，CI 的 `module-deps` 门禁会红 |
+| 3 | 是不是**上游同模板批量生成**（GMS 代理 8 个、handler 13 个）？ | **不单独立项** —— 并入对应族的拆分批次 |
+| 4 | 是不是**同名异值**（如 `BIND_TIMEOUT_MS` 8000 vs 5000）？ | **只改名/加注释，不合并** —— 值不同就是语义不同（调研 §七 待确认项） |
 
 ---
 
