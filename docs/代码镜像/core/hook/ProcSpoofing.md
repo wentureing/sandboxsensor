@@ -1,4 +1,11 @@
-# 代码镜像：`core/hook/ProcSpoofing.kt`
+# 代码镜像：`core/hook/ProcSpoofing.kt`（**文件已不存在**，功能在这两处）
+
+> **2026-12-10 核对**：`ProcSpoofing.kt` 这个 Kotlin 文件已不存在，但 `spoofProcSelf` **仍在**：
+> - **C++ 实现**：`core/hook/src/main/cpp/core/proc_spoof.{h,cpp}`（`nextvm::procspoof::` 命名空间）
+> - **Kotlin 侧封装**：`AntiDetectionEngine.kt`
+> - **调用链**：`native-hook.cpp` 的 `hooked_open` / `hooked_stat` 走 `proc_spoof`
+>
+> **本文档描述的设计仍然有效**，只是宿主文件变了。读代码时去上面两处，不要找 `ProcSpoofing.kt`。
 
 > v154 从 `NativeHookBridge.kt` 拆出。
 

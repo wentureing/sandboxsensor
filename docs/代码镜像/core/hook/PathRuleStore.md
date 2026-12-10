@@ -1,6 +1,8 @@
-# 代码镜像：`core/hook/PathRedirectRegistry.kt`
+# 代码镜像：`core/hook/PathRuleStore.kt`
 
-> v154 从 `NativeHookBridge.kt` 拆出（原生 1063 → 995 行，达标 <1000）。
+> **改名记录**：本文件曾名 `PathRedirectRegistry.kt`（v154 从 `NativeHookBridge.kt` 拆出，原生 1063 → 995 行），
+> 后又改名为 **`PathRuleStore.kt`**（职责扩到"规则表 + 隐藏集合 + fake content + 属性覆盖 + 纯翻译"）。
+> 2026-12-10 核对：`grep PathRedirectRegistry` 在代码中已无此符号，故文档同步改名。
 
 ## 职责
 
@@ -8,11 +10,13 @@
 - 维护「前缀 → 目标前缀」映射：`add` / `remove` / `clear` / `snapshot` / `size`
 - 路径翻译 [translate]：**最长前缀匹配 + 单次替换**
 - 命中"隐藏路径"时翻译成 `/dev/null`
+- **纯 Kotlin**（不依赖 Android / Timber / DebugTrace / native），可独立 JVM 测试
 
 **不负责**
 - ❌ 与 native 同步（通过构造回调 `onAdd` / `onRemove` / `onClear` 注入）
 - ❌ 具体规则内容（`setupAppRedirections` 等"规则组合"仍在 `NativeHookBridge`）
 - ❌ 隐藏集合本身（通过 `isHidden` 回调查询 `NativeHookBridge.hiddenPaths`）
+- ❌ 注册时机、native 同步、日志与限流（都在 `NativeHookBridge`，见其镜像文档）
 
 ## 函数
 

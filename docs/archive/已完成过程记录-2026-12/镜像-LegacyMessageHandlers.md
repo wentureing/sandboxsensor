@@ -1,5 +1,10 @@
 # 代码镜像：`core/virtualization/engine/LegacyMessageHandlers.kt`
 
+> **已并入**：2026-12-10 核对，`LegacyMessageHandlers` 这个类名已不存在；
+> `handleLegacyLaunchActivity` 等函数现在在 **`ActivityThreadHook.kt`** 里。
+> 功能未删，只是合并回宿主文件。现行文档见 `代码镜像/core/virtualization/engine/ActivityThreadHook.md`。
+> 本文件归档保留，只为追溯拆分历史。
+
 > 对应代码：`core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/LegacyMessageHandlers.kt`
 > v151 从 `ActivityThreadHook.kt`（原 L1477–1666）迁出。
 

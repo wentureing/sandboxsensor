@@ -1,5 +1,11 @@
 # 代码镜像：`core/virtualization/lifecycle/GuestPathSetup.kt`
 
+> **已并入**：2026-12-10 核对，`GuestPathSetup` 这个类名已不存在；
+> `registerGuestRedirections(app, instanceId, guestPkg)`（v142）现在在
+> **`VirtualApplicationManager.kt`** 里。现行文档见
+> `docs/代码镜像/core/virtualization/manager/VirtualApplicationManager.md`。
+> 本文件归档保留，只为追溯历史。
+
 > 对应代码：`core/virtualization/src/main/java/com/nextvm/core/virtualization/lifecycle/GuestPathSetup.kt`
 > v152 从 `VirtualApplicationManager.kt`（原 L1208–1320）迁出。
 

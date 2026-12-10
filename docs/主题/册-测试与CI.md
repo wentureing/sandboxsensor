@@ -26,11 +26,37 @@
 
 | 层 | 命令 | 判据 |
 | --- | --- | --- |
-| **T0 静态**（毫秒） | `kotlin-lint` / `check-imports`（跨模块）/ `check-duplicate-imports` / `check-test-fn-names` / `check-diag-channels` / `check-probe-ids` / `check-jni-contract`（改 native 时）/ `verify-deleted-suffix --strict` | 全过 |
+| **T0 静态**（毫秒） | `kotlin-lint` / `check-imports`（跨模块）/ `check-duplicate-imports` / `check-test-fn-names` / `check-diag-channels` / `check-probe-ids` / **`check-injection-points`** / **`check-golden-contract`** / `check-jni-contract`（改 native 时）/ `check-hook-tables`（改 hook 表时）/ `verify-deleted-suffix --strict` | 全过 |
 | **T1 等价** | `check-refactor-equivalence --old-file --old-fn --new-file --new-fn` | 等价 ✓ 或偏差已登记 |
 | **T2/T3** | `module-test.yml`（matrix：common/hook/sandbox/virtualization + `compile-app` + `cpp-core-test`） | 绿 + `tests>0`（假绿守卫） |
 | **T4 真机** | 能力清单至少 5 项（探针 diag / stackdump / 宿主写入 / 豁免名单 / breadcrumb 尾部） | 全过 |
 | 容器编译 | `container-build.yml` | 绿（native/CMake 门禁） |
+
+### 2.1 golden 契约检查（2026-12-10 新增）
+
+**真机采集在本地，CI 不需要设备**：
+
+| 段 | 在哪 | 命令 |
+| --- | --- | --- |
+| 采集 | 本地真机 | `node tools/golden/collect-device-golden.mjs --out docs/现状/golden/<sha>.txt` |
+| 断言 | CI `fast-checks` | `node tools/lint/check-golden-contract.mjs` |
+
+**三档判据（核心：不同也可能是改进，不能轻易断言失败）**：
+
+| 档 | 判据 | CI 行为 |
+| --- | --- | --- |
+| **1 缺失** | 契约行整条找不到 | **失败**（真回归） |
+| **2 字段变化** | 契约在、关键字段变了 | **只警告 + 打印实际行**，退出码 0 |
+| **3 数量变化** | 同一契约出现次数变了 | 不判定 |
+
+`--strict` 才把第 2 档当失败（仅在人工确认"这次变化不是改进"时用）。
+
+**12 条契约**：`hook.bind-begin` / `bind-stubAllocator` / `bind-onGuestStarted` / `rewritten.cross-guest` /
+`rewritten.result-code0` / `not-rewritten.self-start` / `guest-start-result` / `guest-started` /
+`adopt-scan` / `adopted-orphan` / `task.shared-note` / `reconcile.clean`
+
+**为什么不做逐行 diff**：`tasks=N` / `numActivities=M` / task 排序**天然随历史残留变化**，
+逐行 diff 永远不为空（`baseline-77bf414` 与 `507e49f` 两版实测）⇒ 只钉契约，不钉统计量。
 
 ---
 

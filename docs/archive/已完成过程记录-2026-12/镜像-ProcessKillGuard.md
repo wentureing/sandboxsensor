@@ -1,5 +1,9 @@
 # 代码镜像：`core/virtualization/engine/ProcessKillGuard.kt`
 
+> **已并入**：2026-12-10 核对，`ProcessKillGuard` 这个类名已不存在（`grep` 只剩 `ActivityThreadHook.kt` 里的引用）。
+> 功能（阻止 guest `System.exit()` 连带杀掉 `:pN` 进程槽）现在在 **`ActivityThreadHook.kt`** 内。
+> 现行文档见 `代码镜像/core/virtualization/engine/ActivityThreadHook.md`。本文件归档保留，只为追溯历史。
+
 > 对应代码：`core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/ProcessKillGuard.kt`
 > v150 从 `ActivityThreadHook.kt`（原 L1942–2020）整体迁出。
 

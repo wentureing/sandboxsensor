@@ -1,6 +1,7 @@
-# 册：guest 启动链与 bind（2026-11-27）
+# 册：guest 启动链与 bind（2026-12-10）
 
-- **时效**：2026-11-27 复核。触发复核：① 启动链拆分（B4-4 各批）② `frameworkBind` 默认值变更 ③ golden 重采
+- **时效**：2026-12-10 复核。触发复核：① 启动链拆分（B4-4 各批）② `frameworkBind` 默认值变更 ③ golden 重采 ④ `handleStartActivity` 拆分
+- **核实基准**：容器 `baseline-v150` @ `2e05104` / 2026-12-10
 - **可信度**：A=实测（golden/日志）/ B=代码级
 - **替代**：集中 `架构/架构-启动链契约.md`、`架构/架构-两条bind路径的由来.md`、`架构/架构-就绪依赖与早期窗口.md`、
   `设计/设计-启动编排测法与标准行为来源.md`、`计划/计划-启动链已知缺陷（重构后修复）.md` 的结论；原文保留
@@ -21,6 +22,10 @@
 | **S-g** | 判定只读 `run-as` 下的文件（`checks.log`/`breadcrumb-<pid>.log`），**不要用 logcat**（干净安装换 uid 后 I 级被吞） | A | 多次实测 |
 | **S-h** | 启动链已拆到 **1 633 行**（原 4 589），`lifecycle/startup/` 10 个文件 | A | `VirtualApplicationManager` |
 | **S-i** | golden 采集边界：`breadcrumb begin` → 首个 `cb onActivityResumed`；不截到文件尾（周期性打点不属于启动链） | A | 采集脚本 |
+| **S-j** | **`startActivity` 有两条入口，`onGuestStarted` 两处都要挂**：主路径 `ActivityManagerProxy.handleStartActivity`（动态代理，绝大多数）+ 兜底 `ActivityBinderWrap`（raw-binder）。2026-12-10 实测曾只挂兜底 ⇒ 回调从未被调用，三轮才定位 | A | `hook guest-start-result` 在 `step3/5/6` 三处出现；`记录-20261203` §17.11 |
+| **S-k** | **`onGuestStarted` 只在投递成功（`code=0` 或 `3`）后调**，参数是**本次实际启动的 stub 类名**；fold-retry 用新 stub 再调一次（两个 stub 都真的被占用了） | A | 同上；`代码镜像/.../ActivityManagerProxy.md` |
+| **S-l** | **`handleStartActivity` 已拆成四段**：`rewriteTarget`（判定+构造+sanitize）/ `forwardAndMaybeRetry`（转发+retry）/ `notifyGuestStarted`（两条投递路径共用）/ `RewrittenStart`（纯数据）。170 → 67 行 | B | 容器 `552280b` |
+| **S-m** | **`code=3`（`DELIVERED_TO_TOP`）也可能出现在 `not-rewritten` 路径**（容器自己重复启动同一 stub 时）；`fold-retry` 只在 `REWRITTEN` 分支，两者不要混 | A | golden `start RESULT code=3 not-rewritten`；`记录-20261203` §17.8 |
 
 ---
 

@@ -1,9 +1,11 @@
-# 册：进程、slot 与跨应用调用（2026-11-27）
+# 册：进程、slot 与跨应用调用（2026-12-10）
 
-- **时效**：2026-11-27 复核。触发复核：① slot/租约实现变更 ② 多实例（M1–M8）启动 ③ 跨应用链路变更
+- **时效**：2026-12-10 复核。触发复核：① slot/租约实现变更 ② 多实例（M1–M8）启动 ③ 跨应用链路变更
+- **核实基准**：容器 `baseline-v150` @ `2e05104` / 2026-12-10；真机 `10AFA8169Z0039G`
 - **可信度**：A=实测 / B=代码级 / C=推测
 - **替代**：集中 `架构/架构-slot租约与进程术语.md`、`架构/架构-进程名与包名身份模型.md`、`架构/架构-recents多任务与guest会话收尾.md`、
-  `设计/设计-process-slot测试分层与matrix.md`、`计划/计划-多实例支持缺口清单.md`、`计划/计划-process-slot缺陷登记-20261127.md` 的结论
+  `设计/设计-process-slot测试分层与matrix.md`、`计划/计划-第二阶段-进程与生命周期治理.md`（**取代** `计划-process-slot缺陷登记-20261127.md`、
+  `计划-多实例支持缺口清单.md`，两者已被主计划吸收）
 - 一句话：**一个 slot = 一个进程，进程名可被多个 guest 复用（argv0 变最后 bind 的那个）**；所以"某 guest 是否在跑"只能靠 STOP/记录，不能靠 `ps`
 
 ---
@@ -21,6 +23,10 @@
 | **R-g** | **跨 guest `startActivity` 能被 VAMS 解析并派发到 stub**（`X1.cross_guest_start` = `dispatched`） | A | 探针 X1 |
 | **R-h** | **派发成功 ≠ 目标进程活着**：`checks.log` 出现 `S slot released stubs slot=1 killed=1/1` 时，Activity 未进 `onCreate` | A | W-ext 首次失败（复现 2 次） |
 | **R-i** | `bin.mt.plus` 崩溃点在 legacy `bindApplication` Step 2（`VAM.createApplication`） | A | logcat 原文 |
+| **R-j** | **三维归属**：`task` 归属（`baseIntent` 的 `instanceId`）/ 进程归属（`topComponent → slot`）/ 栈顶归属（`topComponent`）**三者分开记，不做二选一**。跨 guest 跳转时 task 归 A、进程与栈顶归 B，这是 AOSP 正常形态（`ActivityStarter.computeTargetTask` 走 `mSourceRecord.getTask()`） | A | `TASKS` 实测 `note=shared: task built by <A>, top is <B>`；`记录-20261203` §十六 |
+| **R-k** | **`taskMismatch` 不再是 `CONFLICT`**：降级为 `RUNNING` + `note=shared`；`CONFLICT` 只留给"同一 slot 多租约" | A | 同上；golden 契约 `task.shared-note` |
+| **R-l** | **孤儿两类**：有 task 的（`topComponent` 非空）→ `adoptOrphans` 补租约成功（`adopted orphan slot=N instance=…`）；**无 task 的空闲进程** → `orphan-remains taskStub=-`，按设计留给 `closeSlot` 手动兜底。**不是缺口，是设计边界** | A | `hook adopt-scan orphans=[slot=0:pm=…,slot=1:pm=…]`；`记录-20261203` §17.6 |
+| **R-m** | 收养的触发点：`reconcileSlots()` 开头（`launchApp` L753 会调）+ **跨 guest 启动成功后的 `onGuestStarted` 回调**（防抖 2s 异步） | A | 同上；`记录-20261203` §17.11 |
 
 ---
 
@@ -28,11 +34,14 @@
 
 | # | 缺陷 | 状态 |
 | --- | --- | --- |
-| **D9** | 起第二个 guest Activity 时 slot 进程被"释放+杀"（`killed=1/1`）⇒ Activity 不执行 | 复现 2 次；**绕过办法：重启容器后直接起**；待加 slot 生命周期观测 |
+| **D9** | 起第二个 guest Activity 时 slot 进程被"释放+杀"（`killed=1/1`）⇒ Activity 不执行 | 复现 2 次；**绕过办法：重启容器后直接起**；2026-12-10 本轮未复现，仍待 slot 生命周期观测 |
 | L2 | 两实例共用 slot | 多实例缺口 M4（暂缓） |
 | L11 | `Standard00` 与 guest 内部固定名重叠 | 已登记 |
 | — | `candidatesFor` 曾未过滤已占用 stub（"New instance" 永远拿 `Standard00`） | 已修（`c0394e8`） |
 | — | 进程名改写曾误伤主进程 | 已修（`4b01d3d`） |
+| — | **`releaseAllStubsForSlot` 从未执行**（守卫在 `runningApps.remove` 之前判） | 已修（`be1e022`，三阶段顺序） |
+| — | **`uninstallApp` 不 SIGKILL**，旧进程活到容器重启（`killed=0/0`）；`oat/` 缓存不回收 | **未修**（用户定"不紧急"，`记录-20261203` §17.5 D-3） |
+| — | **`candidatesFor` + `markInUse` 有窄竞态**（并发跨 guest 启动可能选同一 stub） | **未修**，留阶段二 `claimStub` 原子领取（`§17.10` D-6） |
 
 ---
 

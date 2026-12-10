@@ -1,5 +1,10 @@
 # 代码镜像：`core/virtualization/engine/TransactionDiagnostics.kt`
 
+> **已并入**：2026-12-10 核对，`TransactionDiagnostics` 这个类名已不存在；
+> `traceDelivery(line)` 现在在 **`ActivityThreadHook.kt`** 里（把 activity 事务按行追加到
+> `startactivity-trace-<pid>.log`）。现行文档见 `代码镜像/core/virtualization/engine/ActivityThreadHook.md`。
+> 本文件归档保留，只为追溯历史。
+
 > 对应代码：`core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/TransactionDiagnostics.kt`
 > v150 从 `ActivityThreadHook.kt`（原 L330–383）拆出。
 

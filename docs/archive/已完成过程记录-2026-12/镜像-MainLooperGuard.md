@@ -1,5 +1,10 @@
 # 代码镜像：`core/virtualization/engine/MainLooperGuard.kt`
 
+> **已移除**：2026-12-10 核对，代码中已无 `MainLooperGuard` 符号，也搜不到"在主 looper 外层吞异常"的实现
+> （`grep` `looper.*guard|Looper.*Guard|dispatchMessage` 只剩 `ActivityThreadHook.kt:103` 的 `mH` 注释）。
+> 判断为**功能已删除**（不再有"只吞虚拟化导致的两类异常"的守卫）。本文件归档保留，只为追溯历史。
+> **引用前请注意**：这条能力当前**不存在**，不要据此认为异常已被吞掉。
+
 > 对应代码：`core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/MainLooperGuard.kt`
 > v150 从 `ActivityThreadHook.kt`（原 L147–221）拆出。
 

@@ -1,5 +1,10 @@
 # 代码镜像：`core/virtualization/lifecycle/CustomerProbes.kt`
 
+> **已并入**：2026-12-10 核对，`CustomerProbes` 这个类名已不存在；
+> `probeAuthIntentPhone` 等函数现在在 **`LoginProbes.kt`**（`diag/probe/`）与
+> **`GuestDiagnosticsRegistration.kt`** 里。现行文档见
+> `代码镜像/core/virtualization/diag/probe/LoginProbes.md`。本文件归档保留，只为追溯历史。
+
 > 对应代码：`core/virtualization/src/main/java/com/nextvm/core/virtualization/lifecycle/CustomerProbes.kt`
 > v153 从 `VirtualApplicationManager.kt`（原 L3128–3619）整块迁出，491 行代码 + KDoc/import。
 

@@ -1,5 +1,10 @@
 # seccomp 诊断子系统（`native-hook.cpp` 的 seccomp 段）—— 镜像文档
 
+> **2026-12-10 核对**：仓库里**没有** `seccomp.cpp` / `seccomp.h`；seccomp 相关实现全部在
+> **`core/hook/src/main/cpp/native-hook.cpp`**（`grep seccomp` 首处约 L170）。
+> 另有 `DiagFiles.kt:11`（日志通道名）、`NativeHookBridge.kt:693`（JNI 入口）、`VirtualEngine.kt:2575`（初始化）。
+> **本文描述的设计有效**，只是没有独立 TU —— 想改这块要去 `native-hook.cpp`。
+
 > 代码位置：`core/hook/src/main/cpp/native-hook.cpp`
 > 主要符号：`sc_arm()` / `sc_install_filter_ex{,_v89,_v91,_v92}()` / `sc_install_prog()` /
 > `sc_serve_notif()` / `sc_handle()` / `sc_supervisor_thread()` / `sc_watchdog_*` / `segtw_*`
