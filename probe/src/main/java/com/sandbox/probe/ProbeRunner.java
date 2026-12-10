@@ -1340,8 +1340,15 @@ public final class ProbeRunner {
         sink.putSkipped(id, group, name, cause);
     }
 
-    /** 读一个 debug 属性（容器用它开/关能力）；读失败返回空串。 */
+    /**
+     * 读一个 debug 属性（容器用它开/关能力）；读失败返回空串。
+     *
+     * 2026-12-08：随 `ProbeSuite.GETPROP_ENABLED` 一并停用 `Runtime.exec`（用户要求）。
+     * 停用期间恒返回空串 —— 依赖它的判定（`loadMonitor` 相关的 N/J 项）会按"未开"处理；
+     * 当前默认套件是 `X`，这些项本来就 skipped，无影响。
+     */
     private static String readProp(String key) {
+        if (!ProbeSuite.GETPROP_ENABLED) return "";
         try {
             java.lang.Process p = Runtime.getRuntime().exec(new String[] {"getprop", key});
             java.io.BufferedReader r = new java.io.BufferedReader(

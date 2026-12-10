@@ -6,6 +6,7 @@ import android.util.Log;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -17,23 +18,35 @@ import java.util.Set;
  *
  * 选择方式（探针不自动执行，必须先显式启动）：
  *   adb shell setprop debug.probe.suite round|path|diag|all|none|&lt;首字母&gt;
- *   （缺省 round：路径族 J* + 文件系统写入 F* + 诊断通道 D*）
+ *   或写磁盘：getFilesDir()/probe-suite.txt（容器内即沙箱）
  *
- * **两个读取源（2026-12-08）**：
- *   ① 磁盘 `getFilesDir()/probe-suite.txt`（第一行）
+ * **两个读取源，磁盘优先，矛盾时以磁盘为准**：
+ *   ① 磁盘 `getFilesDir()/probe-suite.txt`
  *   ② `getprop debug.probe.suite`
- * **两者矛盾时以磁盘为准**，并打一条 `PROBE` 警告记录双方取值。
  *
- * 为什么不用 `SystemProperties.get()` 反射：它是隐藏 API，探针 targetSdk=35 且非
- * debuggable ⇒ 被 hidden-API 限制拒（容器内实测：getprop=diag 而探针读到 round）。
- * `getFilesDir()` 被容器重定向到沙箱是**无条件**的（与 pathFidelity 白名单无关），
- * adb 用 `run-as com.nextvm.app` 能写到同一路径。
+ * **2026-12-08 起 `getprop` 源临时停用**（[GETPROP_ENABLED] = false）：
+ * 容器内实测 `getprop` 读到 X 而探针读到 round，需要先隔离是"exec 被拦"还是"磁盘读失败"。
+ * 停用期间 [DIAG_FILE] 会记录两个源的原始结果与异常，供定位。
  */
 public final class ProbeSuite {
 
     public static final String PROP = "debug.probe.suite";
     /** 磁盘开关文件名（放在 getFilesDir() 下，容器内即沙箱 files/）。 */
     public static final String FILE_NAME = "probe-suite.txt";
+    /** 读取过程诊断（一次启动写一份，覆盖）—— 用来定位"为什么读到 round"。 */
+    public static final String DIAG_FILE = "x4-suite-diag.txt";
+
+    /** `getprop` 源临时停用（用户 2026-12-08 决定）。恢复时改 true。 */
+    public static final boolean GETPROP_ENABLED = false;
+
+    /**
+     * 两个源都读不到时的默认套件。
+     *
+     * **2026-12-08 临时改为 `X`**（用户要求"默认启动改为测试调用 via 打开 bing 的那部分测试"）：
+     * 这样 `ProbeActivity` 直接跑 `X1.cross_guest_start` + `X2.open_url_in_via`。
+     * 定位完 suite 读取问题后改回 `round`。
+     */
+    private static final String DEFAULT_SUITE = "X";
 
     private static final String TAG = "PROBE";
 
@@ -62,6 +75,9 @@ public final class ProbeSuite {
             case "diag":
                 return new ProbeSuite("diag", new HashSet<>(Arrays.asList("D")));
             default:
+                if ("X".equals(DEFAULT_SUITE)) {
+                    return new ProbeSuite("x", new HashSet<>(Arrays.asList("X")));
+                }
                 return new ProbeSuite("round", new HashSet<>(ROUND_PREFIXES));
         }
     }
@@ -78,27 +94,63 @@ public final class ProbeSuite {
         return ids.contains(id.substring(0, 1));
     }
 
-    /**
-     * 两个源都读，**磁盘优先**；矛盾时用磁盘值并打警告。
-     */
     private static String readProp(Context ctx) {
-        String fromFile = normalize(readFromFile(ctx));
-        String fromProp = normalize(readFromGetprop());
-        if (fromFile != null && fromProp != null && !fromFile.equals(fromProp)) {
-            Log.w(TAG, "x4 suite conflict: disk=" + fromFile + " prop=" + fromProp
-                    + " => use disk");
-            return fromFile;
+        StringBuilder diag = new StringBuilder(256);
+        String filesDir = "-";
+        try {
+            filesDir = ctx == null ? "ctx=null" : ctx.getFilesDir().getAbsolutePath();
+        } catch (Throwable t) {
+            filesDir = "threw:" + t.getClass().getSimpleName();
         }
-        if (fromFile != null) return fromFile;
-        if (fromProp != null) return fromProp;
-        return "round";
+        diag.append("ctx=").append(ctx == null ? "null" : ctx.getClass().getName()).append('\n');
+        diag.append("filesDir=").append(filesDir).append('\n');
+
+        String rawFile = readFromFile(ctx, diag);
+        diag.append("rawFile=").append(rawFile == null ? "NULL" : "[" + rawFile + "]").append('\n');
+
+        String rawProp = null;
+        if (GETPROP_ENABLED) {
+            rawProp = readFromGetprop(diag);
+        } else {
+            diag.append("getprop=DISABLED\n");
+        }
+        if (GETPROP_ENABLED) {
+            diag.append("rawProp=").append(rawProp == null ? "NULL" : "[" + rawProp + "]").append('\n');
+        }
+
+        String fromFile = normalize(rawFile);
+        String fromProp = normalize(rawProp);
+        String decided;
+        if (fromFile != null && fromProp != null && !fromFile.equals(fromProp)) {
+            Log.w(TAG, "x4 suite conflict: disk=" + fromFile + " prop=" + fromProp + " => use disk");
+            diag.append("conflict=1 decided=").append(fromFile).append('\n');
+            decided = fromFile;
+        } else if (fromFile != null) {
+            diag.append("source=disk decided=").append(fromFile).append('\n');
+            decided = fromFile;
+        } else if (fromProp != null) {
+            diag.append("source=prop decided=").append(fromProp).append('\n');
+            decided = fromProp;
+        } else {
+            diag.append("source=default decided=X\n");
+            decided = DEFAULT_SUITE;
+        }
+        writeDiag(ctx, diag.toString());
+        return decided;
     }
 
-    /** 读 `getFilesDir()/probe-suite.txt` 第一行；容器内该目录就是沙箱。 */
-    private static String readFromFile(Context ctx) {
-        if (ctx == null) return null;
+    private static String readFromFile(Context ctx, StringBuilder diag) {
+        if (ctx == null) {
+            diag.append("readFromFile: ctx=null\n");
+            return null;
+        }
         try {
-            File f = new File(ctx.getFilesDir(), FILE_NAME);
+            File dir = ctx.getFilesDir();
+            File f = new File(dir, FILE_NAME);
+            diag.append("file=").append(f.getAbsolutePath())
+                    .append(" exists=").append(f.exists())
+                    .append(" isFile=").append(f.isFile())
+                    .append(" size=").append(f.isFile() ? f.length() : -1).append('\n');
             if (!f.isFile()) return null;
             FileInputStream in = new FileInputStream(f);
             try {
@@ -108,15 +160,13 @@ public final class ProbeSuite {
                 in.close();
             }
         } catch (Throwable t) {
+            diag.append("readFromFile threw ").append(t.getClass().getName())
+                    .append(": ").append(t.getMessage()).append('\n');
             return null;
         }
     }
 
-    /**
-     * 读 `getprop`。不用 `SystemProperties.get()` 反射：隐藏 API 在高 targetSdk
-     * 的非 debuggable 应用里被拒（容器内实测失效）。
-     */
-    private static String readFromGetprop() {
+    private static String readFromGetprop(StringBuilder diag) {
         try {
             Process p = Runtime.getRuntime().exec(new String[]{"getprop", PROP});
             try {
@@ -124,12 +174,31 @@ public final class ProbeSuite {
                 String line = r.readLine();
                 r.close();
                 p.waitFor();
+                diag.append("getprop.exit=").append(p.exitValue()).append('\n');
                 return line;
             } finally {
                 p.destroy();
             }
         } catch (Throwable t) {
+            diag.append("getprop threw ").append(t.getClass().getName())
+                    .append(": ").append(t.getMessage()).append('\n');
             return null;
+        }
+    }
+
+    /** 把诊断写进 filesDir（覆盖写），容器 `COLLECT_OUT` / `CAT_OUT` 可直接读。 */
+    private static void writeDiag(Context ctx, String text) {
+        if (ctx == null) return;
+        try {
+            File f = new File(ctx.getFilesDir(), DIAG_FILE);
+            FileOutputStream out = new FileOutputStream(f, false);
+            try {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+            } finally {
+                out.close();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "x4 diag write failed: " + t.getMessage());
         }
     }
 

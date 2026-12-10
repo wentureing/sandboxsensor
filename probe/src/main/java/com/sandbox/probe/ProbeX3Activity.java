@@ -88,10 +88,14 @@ public class ProbeX3Activity extends Activity {
         }
     }
 
-    /** 读目标包名：磁盘优先（`getFilesDir()/probe-x3-target.txt`），其次 `getprop`，矛盾时用磁盘。 */
+    /**
+     * 读目标包名：**只读磁盘**（`getFilesDir()/probe-x3-target.txt`）。
+     *
+     * 2026-12-08：`getprop` 源随 `ProbeSuite.GETPROP_ENABLED` 一并停用（用户要求暂停探针
+     * 的 `Runtime.exec`）。定位完 suite 读取问题后再评估是否恢复。
+     */
     private String readTarget() {
         String fromFile = null;
-        String fromProp = null;
         try {
             File f = new File(getFilesDir(), "probe-x3-target.txt");
             if (f.isFile()) {
@@ -104,25 +108,8 @@ public class ProbeX3Activity extends Activity {
                 }
             }
         } catch (Throwable ignored) { }
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"getprop", "debug.probe.x3.target"});
-            try {
-                BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
-                fromProp = r.readLine();
-                r.close();
-                p.waitFor();
-            } finally {
-                p.destroy();
-            }
-        } catch (Throwable ignored) { }
         String a = fromFile == null ? null : fromFile.trim();
-        String b = fromProp == null ? null : fromProp.trim();
-        if (a != null && !a.isEmpty() && b != null && !b.isEmpty() && !a.equals(b)) {
-            Log.w(TAG, "x3 target conflict: disk=" + a + " prop=" + b + " => use disk");
-            return a;
-        }
         if (a != null && !a.isEmpty()) return a;
-        if (b != null && !b.isEmpty()) return b;
         return DEFAULT_TARGET;
     }
 }
