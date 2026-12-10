@@ -185,15 +185,18 @@ jobs:
           SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
           BRANCH="$(echo "${GITHUB_REF_NAME:-main}" | tr '/' '_')"
           mkdir -p out
-          SRC="$(ls probe/build/outputs/apk/debug/*-base-debug.apk 2>/dev/null | head -n1)"
+          # AGP 8.x 有 flavor 后产物按 flavor 分子目录：
+          #   probe/build/outputs/apk/<flavor>/<buildType>/probe-<flavor>-<buildType>.apk
+          # 用 find -path 而不是拼死路径，避免 AGP 布局再变时又挂。
+          SRC="$(find probe/build/outputs/apk -path '*/base/debug/*.apk' 2>/dev/null | head -n1)"
           if [ -z "$SRC" ]; then
-            echo "::error::未找到 base flavor 产物（期望 *-base-debug.apk）"
-            ls -R probe/build/outputs/apk || true
+            echo "::error::未找到 base flavor 产物（期望 */base/debug/*.apk）"
+            find probe/build/outputs/apk -name '*.apk' || true
             exit 1
           fi
           DST="out/probe-${BRANCH}-${SHA}-${PROBE_ABI}.apk"
           cp "$SRC" "$DST"
-          SRC2="$(ls probe/build/outputs/apk/debug/*-p2-debug.apk 2>/dev/null | head -n1)"
+          SRC2="$(find probe/build/outputs/apk -path '*/p2/debug/*.apk' 2>/dev/null | head -n1)"
           DST2=""
           if [ -n "$SRC2" ]; then
             DST2="out/probe2-${BRANCH}-${SHA}-${PROBE_ABI}.apk"
