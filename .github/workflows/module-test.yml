@@ -291,6 +291,15 @@ jobs:
         # 见 docs/输出/调研/评估-双份常量表的同类缺陷排查.md
         run: node tools/lint/check-hook-tables.mjs --repo ../container
 
+      - name: Check every injectable callback is actually bound
+        working-directory: sensor
+        # 2026-12-10：`onGuestStarted` 不生效排查了三轮 —— 代码三处看着都对，
+        # 实际是"注入点散落在 VirtualEngine.initialize() 的十几个 step 里，顺序错就静默跳过"。
+        # 这一步断言：ActivityManagerProxy 里每个 `var xxx: (...)? = null` 回调，
+        # 都必须在 VirtualEngine 里被赋值（支持 `val amProxy = activeInstance` 的别名写法）。
+        # 反向也查：赋值了但字段不存在（拼错）同样红。
+        run: node tools/lint/check-injection-points.mjs ../container
+
       - name: Upload fast-checks report
         if: always()
         # 「测试 <30s 的部分」统一打包：lizard / jscpd / 同名函数 / cppcheck / hook-tables
