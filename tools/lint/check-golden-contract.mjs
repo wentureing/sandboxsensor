@@ -23,11 +23,28 @@ const argv = process.argv.slice(2);
 const strict = argv.includes('--strict');
 const fileArg = argv.find((a) => !a.startsWith('--'));
 
-const DEFAULT_GOLDEN = 'docs/现状/golden/baseline-2e05104.txt';
-const goldenPath = fileArg || DEFAULT_GOLDEN;
+/**
+ * 默认基线：`docs/现状/golden/` 下**按文件名排序最后一份**（即最新 sha 的采集）。
+ * 这样每轮重采后不用手改这里的路径；想比旧基线时显式传路径即可。
+ */
+function pickLatestGolden() {
+  const dir = 'docs/现状/golden';
+  try {
+    const names = fs
+      .readdirSync(dir)
+      .filter((n) => /^baseline-.+\.txt$/.test(n))
+      .sort();
+    if (names.length) return path.join(dir, names[names.length - 1]);
+  } catch {
+    /* 目录不存在 */
+  }
+  return null;
+}
 
-if (!fs.existsSync(goldenPath)) {
-  console.error(`找不到 golden 文件: ${goldenPath}`);
+const goldenPath = fileArg || pickLatestGolden();
+
+if (!goldenPath) {
+  console.error('找不到 golden 文件：docs/现状/golden/ 下没有 baseline-*.txt');
   console.error('提示：真机采集用 node tools/golden/collect-device-golden.mjs --out <path>');
   process.exit(1);
 }
