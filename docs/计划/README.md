@@ -141,6 +141,39 @@
 2. **M3-4 必须删旧状态**，否则两套并存、模块继续涨；
 3. **4 个 >500 行文件（`VirtualResourceManager` 1 128 / `VirtualWindowManager` 816 / `VirtualConfigurationManager` 513 / `StateProbe` 558）没有批次归属** —— 已登记，避免"重构完还剩 4 个没人管的 500+ 行"。
 
+### 1.9 CI 实测证据（`module-test #48568604369`，2026-12-10）
+
+新增的两个 step 已在 CI 真跑，`fast-checks-report` 里可见：
+
+```
+== 生产代码行数（物理行，src/main）==
+    17220  core:virtualization      ...      51890  TOTAL
+== 环检测 ==  无环 ✓
+== 逆向边（依赖同层或更高层）==  无 ✓
+== 体积变化（基线 docs/现状/质量/代码体积基线.tsv）==  51890 → 51890 (+0)
+  与基线完全一致
+```
+
+顺带修了两处报告缺陷：
+
+| 缺陷 | 修法 |
+| --- | --- |
+| `行数 all=/prod=` 那行没 `tee` ⇒ 报告里只有标题没有数字 | 加 `tee -a` |
+| 标题写"行数"，统计的其实是 **lizard CSV 行数 = 函数个数**（1932 / 1817） | 标题改"函数数"，并注明代码体积看 `module-deps` |
+
+**⇒ 以后每次 `module-test` 都会回答"这次改动让哪个模块长了多少、有没有引入跨层依赖"，不用再人工跑脚本。**
+
+### 1.10 当前计划的执行顺序（按模块排）
+
+| 序 | 批次 | 涉及模块 / 文件 | 为什么排这里 | 验收 |
+| --- | --- | --- | --- | --- |
+| 1 | **M3-2 影子双写** | `core:virtualization`：`VirtualEngine.kt`（5 处调用点） | 零行为变化，先把新状态接上电 | `TASKS`/`LIST` 逐字不变；registry 快照与旧状态一致 |
+| 2 | **验 P0-2 / BRING_TO_FRONT**（若还没验） | — | 纯只读，确认释放语义 | ✅ P0-2 已验（`killed=1/1`）；`BRING_TO_FRONT` 可补 |
+| 3 | **M3-3 读切换** | `VirtualEngine.kt` + `SlotReconciler.kt` | 读新状态，写仍走旧 | `TASKS` 的 `top=`/`note=`/`slot=` 不变；X1/X2 不回归 |
+| 4 | **M3-4 写切换 + 删旧状态** | `VirtualEngine.kt` + `VirtualProcessManager.kt` | **体积真正下降的唯一一步** | `slot-mismatch` 消失；golden C4/C5/C10 重采后 12/12 |
+| 5 | **M3-5 `claimStub` 原子化** | `InstanceRuntimeRegistry.kt` + `StubRegistry.kt` | 竞态收敛，依赖前四步定型 | 并发单测 + `LAUNCH_NEW ×3` 不折叠 |
+| — | 阶段三（不做） | `core:binder`（`SystemServiceProxyManager` 2 530 NLOC）、`core:hook`（`sc_serve_notif` CCN 155） | 与本轮问题无关 | — |
+
 ---
 
 ## 二、待执行（**历史，2026-11 立项，不在近期**）

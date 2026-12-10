@@ -257,8 +257,9 @@ jobs:
           # 会淹没真实信号（用户 2026-12-06 要求）。
           grep -v '/src/test/' /tmp/lizard.all.csv > /tmp/lizard.csv || cp /tmp/lizard.all.csv /tmp/lizard.csv
 
-          echo "===== 行数（全部 vs 过滤测试后）=====" | tee -a /tmp/fast-checks/all.txt
-          # 2026-12-10 修：这一行原先没有 tee，报告里只剩标题、数字丢失。
+          # 注意：这里统计的是 lizard CSV 的**行数 = 函数个数**，不是代码行数。
+          # 代码体积看 tools/metrics/module-deps.mjs 的"生产代码行数"段。
+          echo "===== 函数数（全部 vs 过滤测试后）=====" | tee -a /tmp/fast-checks/all.txt
           echo "  all=$(wc -l < /tmp/lizard.all.csv)  prod=$(wc -l < /tmp/lizard.csv)" | tee -a /tmp/fast-checks/all.txt
 
           echo ""
