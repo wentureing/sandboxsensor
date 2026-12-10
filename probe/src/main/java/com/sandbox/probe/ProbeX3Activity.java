@@ -5,8 +5,11 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -37,7 +40,7 @@ public class ProbeX3Activity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        String target = readProp("debug.probe.x3.target", DEFAULT_TARGET);
+        String target = readTarget();
         appendLine("X3a launch req=" + REQ_X3 + " target=" + target
                 + "/com.sandbox.probe.ProbeX3ResultActivity");
         Log.i(TAG, "X3a launch req=" + REQ_X3 + " target=" + target);
@@ -85,15 +88,41 @@ public class ProbeX3Activity extends Activity {
         }
     }
 
-    /** 读系统属性（探针是独立 APK，不依赖 core:common，所以用反射）。 */
-    private static String readProp(String key, String def) {
+    /** 读目标包名：磁盘优先（`getFilesDir()/probe-x3-target.txt`），其次 `getprop`，矛盾时用磁盘。 */
+    private String readTarget() {
+        String fromFile = null;
+        String fromProp = null;
         try {
-            Class<?> c = Class.forName("android.os.SystemProperties");
-            Object v = c.getMethod("get", String.class, String.class).invoke(null, key, def);
-            String s = v == null ? def : v.toString().trim();
-            return s.isEmpty() ? def : s;
-        } catch (Throwable t) {
-            return def;
+            File f = new File(getFilesDir(), "probe-x3-target.txt");
+            if (f.isFile()) {
+                FileInputStream in = new FileInputStream(f);
+                try {
+                    BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                    fromFile = r.readLine();
+                } finally {
+                    in.close();
+                }
+            }
+        } catch (Throwable ignored) { }
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"getprop", "debug.probe.x3.target"});
+            try {
+                BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+                fromProp = r.readLine();
+                r.close();
+                p.waitFor();
+            } finally {
+                p.destroy();
+            }
+        } catch (Throwable ignored) { }
+        String a = fromFile == null ? null : fromFile.trim();
+        String b = fromProp == null ? null : fromProp.trim();
+        if (a != null && !a.isEmpty() && b != null && !b.isEmpty() && !a.equals(b)) {
+            Log.w(TAG, "x3 target conflict: disk=" + a + " prop=" + b + " => use disk");
+            return a;
         }
+        if (a != null && !a.isEmpty()) return a;
+        if (b != null && !b.isEmpty()) return b;
+        return DEFAULT_TARGET;
     }
 }

@@ -33,10 +33,15 @@ public final class ProbeRunner {
 
     private final Context ctx;
     private final String pkg;
-    /** 本轮只跑重点：默认 round（路径 J* / 写入 F* / 诊断 D*），其余记 skipped。 */
-    private final ProbeSuite suite = ProbeSuite.current();
+    /**
+     * 本轮只跑重点：默认 round（路径 J* / 写入 F* / 诊断 D*），其余记 skipped。
+     *
+     * 2026-12-08：**改为构造时读**（`ProbeSuite.current(ctx)`），因为它现在要读
+     * `getFilesDir()/probe-suite.txt`（磁盘优先），字段初始化阶段还拿不到 ctx。
+     */
+    private final ProbeSuite suite;
     /** 收集出口（统一套件过滤与 skipped 记账）。 */
-    private final ProbeSink sink = new ProbeSink(suite);
+    private final ProbeSink sink;
 
     /** 探针启动时刻（elapsedRealtime），用于区分「时序未到」与「真的缺失」。 */
     private final long startedElapsedMs = android.os.SystemClock.elapsedRealtime();
@@ -47,6 +52,8 @@ public final class ProbeRunner {
     public ProbeRunner(Context ctx) {
         this.ctx = ctx;
         this.pkg = ctx.getPackageName();
+        this.suite = ProbeSuite.current(ctx);
+        this.sink = new ProbeSink(suite);
     }
 
     public JSONObject run() throws Exception {
