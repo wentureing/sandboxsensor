@@ -258,7 +258,8 @@ jobs:
           grep -v '/src/test/' /tmp/lizard.all.csv > /tmp/lizard.csv || cp /tmp/lizard.all.csv /tmp/lizard.csv
 
           echo "===== 行数（全部 vs 过滤测试后）=====" | tee -a /tmp/fast-checks/all.txt
-          echo "  all=$(wc -l < /tmp/lizard.all.csv)  prod=$(wc -l < /tmp/lizard.csv)"
+          # 2026-12-10 修：这一行原先没有 tee，报告里只剩标题、数字丢失。
+          echo "  all=$(wc -l < /tmp/lizard.all.csv)  prod=$(wc -l < /tmp/lizard.csv)" | tee -a /tmp/fast-checks/all.txt
 
           echo ""
           echo "===== 同名函数出现在 >=2 处（已排除 src/test；按次数降序，前 30）=====" | tee -a /tmp/fast-checks/all.txt
@@ -311,6 +312,24 @@ jobs:
         #   数量变化    -> 不判定
         # 人工确认某次变化不是改进时，才用 --strict 跑一次。
         run: node tools/lint/check-golden-contract.mjs
+
+      # 依赖方向 + 模块体积（2026-12-10 新增）
+      # 回答两个此前没有度量的问题：
+      #   ① 依赖方向：模块间 import 的环 / 逆向边（低层依赖高层）
+      #   ② 增长方向：与入库基线 docs/现状/质量/代码体积基线.tsv 比，哪个模块在长
+      # **纯 node，零外部依赖 ⇒ 不需要新增缓存**（现有 pip/apt/npm 缓存只服务 lizard/cppcheck/jscpd）。
+      - name: Dependency direction & module size (report only)
+        working-directory: sensor
+        continue-on-error: true
+        run: |
+          node tools/metrics/module-deps.mjs --repo ../container \
+            --baseline docs/现状/质量/代码体积基线.tsv 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+
+      - name: Dependency direction guard (no cycles / no reverse edges)
+        working-directory: sensor
+        # 这一条**会红**：新增跨层依赖（如 core:model → core:virtualization）必须显式改层级表并说明，
+        # 不允许悄悄出现。体积变化只在上面那条报告，不在这里判。
+        run: node tools/metrics/module-deps.mjs --repo ../container > /tmp/deps-guard.txt 2>&1 || { cat /tmp/deps-guard.txt; exit 1; }
 
       - name: Upload fast-checks report
         if: always()

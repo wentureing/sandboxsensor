@@ -1,0 +1,16 @@
+# 模块	生产行数（src/main 物理行；由 tools/metrics/module-deps.mjs --write-baseline 生成）
+core:virtualization	17220
+core:services	8539
+core:binder	7883
+core:hook	3263
+feature:filemanager	2253
+core:sandbox	1980
+app	1752
+feature:settings	1638
+core:framework	1566
+core:model	1520
+core:common	1283
+feature:appmanager	1056
+core:apk	966
+feature:launcher	815
+core:designsystem	156
