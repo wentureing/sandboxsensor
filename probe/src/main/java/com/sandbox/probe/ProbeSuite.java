@@ -42,11 +42,12 @@ public final class ProbeSuite {
     /**
      * 两个源都读不到时的默认套件。
      *
-     * **2026-12-08 临时改为 `X`**（用户要求"默认启动改为测试调用 via 打开 bing 的那部分测试"）：
-     * 这样 `ProbeActivity` 直接跑 `X1.cross_guest_start` + `X2.open_url_in_via`。
-     * 定位完 suite 读取问题后改回 `round`。
+     * 2026-12-10 已改回 `round`（路径 J* / 写入 F* / 诊断 D*）。
+     * 临时设成 `X` 的那一轮已完成使命：`X1`（跨 guest 调起）与 `X2`（via 开 bing）都验过，
+     * 但 `X1`/`X2` 会因为 `startActivity(mark.via)` 持续制造 `ORPHAN` 和 via 误启动，
+     * 不适合当默认（见记录-20261203 §17.7）。
      */
-    private static final String DEFAULT_SUITE = "X";
+    private static final String DEFAULT_SUITE = "round";
 
     private static final String TAG = "PROBE";
 
