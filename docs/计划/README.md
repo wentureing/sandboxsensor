@@ -176,6 +176,93 @@
 
 ---
 
+### 1.11 计划的自我检查：职责分割 / 可测试性 / 重复实现（**2026-12-10，诚实评估**）
+
+> 用户提问：当前计划是否**职责清晰地分割了大文件**、**加强了可测试性**、**尽量消除了重复**。
+> 结论：**三项都没做到**。M3 只解决"五份状态"这一个问题，下面是缺口与补的批次。
+
+#### 1.11.1 缺口一：大文件职责分割 —— 计划里**没有**
+
+| 文件 | 行数 | 函数（公开/私有） | 职责是否单一 | 计划里有没有 |
+| --- | --- | --- | --- | --- |
+| `SystemServiceProxyManager.kt` | **3 532** | 141（31/110） | ❌ 几十个系统服务代理的分发混在一个文件 | 只有旧计划 §二 P2 的"按族拆 5 文件"，**未排期** |
+| `VirtualEngine.kt` | 2 959 | 71（**46 公开**） | ❌ 门面 + 初始化编排 + 启动/停止 + 槽位/租约 + 诊断 | M3 动它，但**不拆** |
+| `ActivityThreadHook.kt` | 2 123 | 32（11/21） | ⚠️ 内聚（public 少），但 CCN 热点集中 | 明确"不拆"（有理由，保留） |
+| `VirtualResourceManager.kt` | 1 128 | 30（17/13） | ❓ 未判定 | **没有** |
+| `VirtualWindowManager.kt` | 816 | 39（**37 公开**） | ❓ 未判定 | **没有** |
+
+**⇒ 补批次 S（职责分割）**：
+
+| 批 | 目标 | 判据 | 前置 |
+| --- | --- | --- | --- |
+| **S-1** | `SystemServiceProxyManager` 按代理族拆 5 个文件（Notification / Device / Ui / System / 门面） | 每文件 ≤800 行；每个族可对 `proxyDefaultFor` 纯 JVM 单测 | 无（属 `core:binder`，与 M3 不冲突） |
+| **S-2** | `VirtualEngine` 拆 `LaunchOrchestrator` / `StopOrchestrator` / `InstalledAppsRepository` / 诊断 | 公开函数 ≤20；每块有 Test | **M3-4 之后**（M3 正在改它，同时拆会互相踩） |
+| **S-3** | 判定 `VirtualResourceManager` / `VirtualWindowManager` / `VirtualConfigurationManager` / `StateProbe` 的职责 | 能拆则拆；不拆的必须写"为什么内聚"（镜像文档「职责」节） | 无 |
+
+#### 1.11.2 缺口二：可测试性 —— 只有 M3-1 沾了一点边
+
+现状：纯 JVM 测试集中在 `process/`（`LaunchPlanner` / `SlotReconciler` / `SlotLeaseRegistry` / `StubRegistry` / `InstanceRuntimeRegistry`）。
+**反例**：`VirtualEngine` 71 个函数、`SystemServiceProxyManager` 141 个函数，几乎无纯 JVM 测试（全依赖 Android/Binder）。
+
+**⇒ 补两条贯穿性要求**：
+
+| 要求 | 说明 |
+| --- | --- |
+| **决策逻辑不得写在 Android 依赖类里** | 已有正例：`LaunchPlanner`（纯决策）、`rewriteTarget`（拆分时抽出）、`SlotReconciler`（纯判定）。新代码照此办理 |
+| **拆分必须带纯 JVM 测试**（规则 9 已有） | 补一条量化判据：**每个新文件的公开函数中，至少一个被 `*Test.kt` 直接调用**；做不到就在镜像文档「约束与坑」写明原因 |
+
+**⇒ 补批次 T（可测试性）**：
+
+| 批 | 目标 | 判据 |
+| --- | --- | --- |
+| **T-1** | 把 `SystemServiceProxyManager` 的 `proxyDefaultFor`（17 NLOC / CCN 18）抽成纯函数 + 单测 | 纯 JVM 测 5 类返回值的默认值 |
+| **T-2** | `ActivityBinderWrap.handleStart`（173 NLOC）的**参数改写决策**外移（像 `rewriteTarget` 那样） | 改写前后 Intent 的纯函数测试 |
+
+#### 1.11.3 缺口三：重复实现 —— **计划里零批次**，而实际有 30 组
+
+CI 的 jscpd 只能抓到"token 数 ≥30"的复制；**2 行的短复制全漏**。本次新增 `tools/metrics/dup-funcs.mjs` 后实测：
+
+```
+Kotlin 函数: 1962 个，文件: 212 个
+同签名 + 同实现体: 30 组 / 涉及 72 处 / 可消除约 170 行（保留 1 份）
+```
+
+最刺眼的几组：
+
+| 函数 | 份数 | 位置 | 备注 |
+| --- | --- | --- | --- |
+| **`invokeOriginal(method, args)`** | **13** | `ActivityManagerProxy` / `PackageManagerProxy` / `SystemServiceProxyManager`（11 处内部类） | 实现体一字不差：`method.invoke(original, *args)` |
+| `nestedKeys(key)` | 2（20 行） | `ActivityManagerProxy` / `LoginProbes` | Bundle 取值格式化 |
+| `luhnCheckDigit(number)` | 2（14 行） | `SystemServiceProxyManager` / `IdentitySpoofingEngine` | 同一算法两份 |
+| `getBitmap(icon)` | 2（15 行） | `ShortcutInfoSanitizer` / `ShortcutProbe` | 同模块内复制 |
+| **`fieldOf(cls, name)`** | 2（11 行） | `diag/Reflect.kt` / `StateProbe` | **违反既有约定**：`Reflect.kt` 本应是唯一实现 |
+| `findFieldInHierarchy` | 2（11 行） | `ActivityBinderWrap` / `WebViewWarmup` | 与 `fieldOf` 同职责 |
+| `persist()` / `freshLoad()` | 各 2 | `NotifPolicy` / `PathSpoofConfig` | 策略类同构 |
+
+**⇒ 补批次 D（重复消除，低风险、可插队）**：
+
+| 批 | 动作 | 判据 |
+| --- | --- | --- |
+| **D-1** | `invokeOriginal` ×13 → 抽 `binder/proxy/InvokeSupport.kt` 一个内部函数，13 处改一行调用 | 行为等价（同实现体）；13 处调用点编译过 |
+| **D-2** | `fieldOf` / `findFieldInHierarchy` → 统一到 `diag/Reflect.kt`（既有"唯一实现"约定） | `grep "fun fieldOf"` 只剩 1 处 |
+| **D-3** | `luhnCheckDigit` / `getBitmap` / `nestedKeys` / `persist` / `freshLoad` 按模块抽公共工具 | `dup-funcs.mjs` 组数下降 |
+| **D-4** | `dup-funcs.mjs` 接 CI（report only） | 每次 PR 能看到"又复制了几处" |
+
+**目标**：`dup-funcs` 从 **30 组 → ≤15 组**（先消灭 13 份 `invokeOriginal` + 2 处 `fieldOf` 就过半）。
+
+#### 1.11.4 排期（插进现有顺序）
+
+```
+现在        M3-2 影子双写（core:virtualization，动 VirtualEngine）
+可并行      D-1 / D-2 / D-3（core:binder + core:virtualization/diag，与 M3 不冲突）
+M3-4 之后   S-2（拆 VirtualEngine）、S-1（拆 SystemServiceProxyManager）
+随时        S-3（判定 4 个无归属文件）、T-1 / T-2
+```
+
+**⇒ 建议下一轮先做 D-1 + D-2**：一共约 40 行改动、零行为变化、直接把"重复 13 份 + 违反唯一实现约定"这两个最刺眼的问题消掉，并且 `dup-funcs.mjs` 会立刻从 30 组降到 ~27 组（可见收益）。
+
+---
+
 ## 二、待执行（**历史，2026-11 立项，不在近期**）
 
 > 与 §一 冲突时以 §一 为准。这些是 11 月的老计划，重构主线完成后才回头评。

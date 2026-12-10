@@ -332,6 +332,15 @@ jobs:
         # 不允许悄悄出现。体积变化只在上面那条报告，不在这里判。
         run: node tools/metrics/module-deps.mjs --repo ../container > /tmp/deps-guard.txt 2>&1 || { cat /tmp/deps-guard.txt; exit 1; }
 
+      # 同签名 + 同实现体 的函数（jscpd 的盲区）
+      # 2026-12-10 实测：SystemServiceProxyManager 里 13 份 `invokeOriginal` 一字不差，
+      # jscpd strict/weak 全是 0 命中（实现体只有 2 行，达不到 min-tokens 30）。
+      # 纯 node 零依赖 ⇒ 不需要新增缓存。
+      - name: Duplicate function bodies (jscpd blind spot: short copies)
+        working-directory: sensor
+        continue-on-error: true
+        run: node tools/metrics/dup-funcs.mjs --repo ../container 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+
       - name: Upload fast-checks report
         if: always()
         # 「测试 <30s 的部分」统一打包：lizard / jscpd / 同名函数 / cppcheck / hook-tables
