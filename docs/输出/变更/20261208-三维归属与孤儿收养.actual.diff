@@ -1,0 +1,162 @@
+diff --git a/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt b/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt
+index f7dcf97..d471008 100644
+--- a/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt
++++ b/core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt
+@@ -42,6 +42,7 @@ import com.nextvm.core.virtualization.process.RecordSnapshot
+ import com.nextvm.core.virtualization.process.SessionDecision
+ import com.nextvm.core.virtualization.process.SlotLeaseRegistry
+ import com.nextvm.core.virtualization.process.SlotReconciler
++import com.nextvm.core.virtualization.process.SlotState
+ import com.nextvm.core.virtualization.process.SlotStatus
+ import com.nextvm.core.virtualization.process.SlotStatusProbe
+ import com.nextvm.core.virtualization.ui.VirtualWindowManager
+@@ -1224,6 +1225,46 @@ class VirtualEngine @Inject constructor(
+         }
+     }
+ 
++    /**
++     * 收养"活孤儿"：无租约、有进程、且有 task（跨 guest 启动的产物）。
++     *
++     * 跨 guest 走的是 `ActivityBinderWrap.rewriteGuestStartIntent`，**不经过 [launchApp]**，
++     * 所以目标 guest 的 `:pN` 进程起来了却没有租约（`ORPHAN`）—— 容器"不认识"它，
++     * 于是它永远占着 slot，直到容器重启。这里把租约补上。
++     *
++     * **只补租约这一维**（三维归属：进程/租约/task 各记各的），不改 task 归属。
++     * 无 task 的孤儿（进程空转 + 容器不认识）不在这里处理，留给 `closeSlot` 的手动兜底。
++     *
++     * @return 收养的数量
++     */
++    @Synchronized
++    fun adoptOrphans(): Int {
++        val appTasks = runCatching { SlotStatusProbe.appTasks(context) }.getOrDefault(emptyList())
++        var adopted = 0
++        for (st in slotStatus(force = true)) {
++            if (st.state != SlotState.ORPHAN) continue
++            val stub = appTasks.firstOrNull { it.slot == st.slot }?.topComponent
++            val instanceId = processManager.getInstanceForSlot(st.slot)
++            if (stub == null || instanceId == null) {
++                DiagnosticsHolder.stage(
++                    "slot",
++                    "orphan-remains slot=${st.slot} pid=${st.pid} " +
++                        "taskStub=${stub ?: "-"} pmInstance=${instanceId ?: "-"}",
++                )
++                continue
++            }
++            slotLeases.acquire(st.slot, instanceId, stub)
++            runningApps[instanceId] = st.slot
++            updateAppState(instanceId) { it.copy(isRunning = true) }
++            adopted++
++            DiagnosticsHolder.stage(
++                "slot",
++                "adopted orphan slot=${st.slot} instance=$instanceId stub=$stub pid=${st.pid}",
++            )
++        }
++        return adopted
++    }
++
+     /**
+      * 自动回收 STALE（有租约、进程已不在）：释放租约/stub/记录，**不杀进程、不动 task**。
+      *
+@@ -1231,6 +1272,9 @@ class VirtualEngine @Inject constructor(
+      */
+     @Synchronized
+     fun reconcileSlots(): Int {
++        // 先收养"活孤儿"（无租约但有进程 + 有 task），再回收 STALE。
++        // 顺序很重要：收养后 ORPHAN → RUNNING，避免被后面的判定当成可回收对象。
++        val adopted = runCatching { adoptOrphans() }.getOrElse { 0 }
+         val plan = runCatching {
+             val records = runningApps.keys.mapNotNull { id ->
+                 findApp(id)?.let { RecordSnapshot(id, it.packageName) }
+@@ -1276,7 +1320,8 @@ class VirtualEngine @Inject constructor(
+         }
+         DiagnosticsHolder.stage(
+             "slot",
+-            "reclaimed stale leases=${plan.releaseLeases.size} slots=${plan.releaseStubsForSlots}",
++            "reclaimed stale leases=${plan.releaseLeases.size} slots=${plan.releaseStubsForSlots} " +
++                "adopted=$adopted",
+         )
+         return plan.releaseLeases.size
+     }
+diff --git a/core/virtualization/src/main/java/com/nextvm/core/virtualization/process/SlotReconciler.kt b/core/virtualization/src/main/java/com/nextvm/core/virtualization/process/SlotReconciler.kt
+index 54931b6..c1bd506 100644
+--- a/core/virtualization/src/main/java/com/nextvm/core/virtualization/process/SlotReconciler.kt
++++ b/core/virtualization/src/main/java/com/nextvm/core/virtualization/process/SlotReconciler.kt
+@@ -113,7 +113,6 @@ object SlotReconciler {
+             }
+ 
+             val taskOwner = task?.instanceId
+-            val taskMismatch = taskOwner != null && taskOwner != current.instanceId
+ 
+             when {
+                 proc == null -> {
+@@ -131,22 +130,13 @@ object SlotReconciler {
+                     notRunning += current.instanceId
+                 }
+ 
+-                taskMismatch -> {
+-                    statuses += SlotStatus(
+-                        slot = slot,
+-                        state = SlotState.CONFLICT,
+-                        instanceId = current.instanceId,
+-                        packageName = pkgOf[current.instanceId],
+-                        pid = proc.pid,
+-                        taskId = task?.taskId ?: 0,
+-                        topComponent = task?.topComponent,
+-                        note = "conflict: task belongs to " + taskOwner,
+-                        taskCount = taskCountBySlot[slot] ?: 0,
+-                        tasks = taskRefsBySlot[slot] ?: emptyList(),
+-                    )
+-                }
+-
+                 else -> {
++                    // **跨 guest 跳转不再判 CONFLICT**（2026-12-08 用户定「三维归属」）：
++                    // AOSP 语义下，从 A 的 Activity 发起、目标是另一个 guest 时
++                    // (`mSourceRecord.getTask()`)，目标 Activity 会落进 A 的 task —— 这是正常现象。
++                    // 于是 task 的 baseIntent 是 A、栈顶(进程)是 B，两个维度本就不同。
++                    // CONFLICT 只保留给「同一 slot 多租约」这种真异常（见上面的 preempted 分支）。
++                    val shared = taskOwner != null && taskOwner != current.instanceId
+                     statuses += SlotStatus(
+                         slot = slot,
+                         state = SlotState.RUNNING,
+@@ -155,7 +145,11 @@ object SlotReconciler {
+                         pid = proc.pid,
+                         taskId = task?.taskId ?: current.taskId,
+                         topComponent = task?.topComponent,
+-                        note = if (task == null) "no-task" else "",
++                        note = when {
++                            task == null -> "no-task"
++                            shared -> "shared: task built by $taskOwner, top is ${current.instanceId}"
++                            else -> ""
++                        },
+                         taskCount = taskCountBySlot[slot] ?: 0,
+                         tasks = taskRefsBySlot[slot] ?: emptyList(),
+                     )
+diff --git a/core/virtualization/src/test/java/com/nextvm/core/virtualization/process/SlotReconcilerTest.kt b/core/virtualization/src/test/java/com/nextvm/core/virtualization/process/SlotReconcilerTest.kt
+index 755b879..a9e2690 100644
+--- a/core/virtualization/src/test/java/com/nextvm/core/virtualization/process/SlotReconcilerTest.kt
++++ b/core/virtualization/src/test/java/com/nextvm/core/virtualization/process/SlotReconcilerTest.kt
+@@ -153,16 +153,20 @@ class SlotReconcilerTest {
+     // ---------------- S8 任务归属不符 ----------------
+ 
+     @Test
+-    fun `S8 任务归属与租约不符 判 CONFLICT`() {
++    fun `S8 任务归属与租约不符 判 RUNNING 并标注 shared（三维归属）`() {
++        // 2026-12-08 行为变更（用户定「三维归属」）：跨 guest 跳转时 AOSP 走
++        // mSourceRecord.getTask()，目标 Activity 会落进源 guest 的 task，
++        // 于是 task 的 baseIntent 与租约本就不同 —— 这是正常现象，不再是 CONFLICT。
++        // CONFLICT 保留给「同一 slot 多租约」（S5 覆盖）
+         val plan = SlotReconciler.reconcile(
+             leases = listOf(lease(1, "inst-a")),
+             procs = listOf(proc(1, 11)),
+             tasks = listOf(task(31, 1, "inst-OTHER")),
+         )
+         val st = plan.statuses.single()
+-        assertEquals(SlotState.CONFLICT, st.state)
+-        assertTrue(st.note.contains("inst-OTHER"))
+-        assertTrue("CONFLICT 归还不得擅自动手", plan.releaseLeases.isEmpty())
++        assertEquals(SlotState.RUNNING, st.state)
++        assertTrue("note 要写明 task 建者是别人", st.note.contains("inst-OTHER"))
++        assertTrue("还不得擅自动手", plan.releaseLeases.isEmpty())
+     }
+ 
+     // ---------------- S9-S10 边界与幂等 ----------------
