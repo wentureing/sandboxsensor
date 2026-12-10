@@ -38,11 +38,16 @@ function adbRaw(args) {
   const tmpErr = tmpOut + '.err';
   const fdOut = fs.openSync(tmpOut, 'w');
   const fdErr = fs.openSync(tmpErr, 'w');
+  let failed = null;
   try {
     execFileSync('adb', ['-s', SERIAL, ...args], {
       stdio: ['ignore', fdOut, fdErr],
       timeout: 120_000,
     });
+  } catch (e) {
+    // `am broadcast` 偶发返回 1（手动跑 exit=0），但输出仍然完整。
+    // 采集只需要输出，不需要 exit code ⇒ 记下来但不抛，否则整个脚本中断。
+    failed = e;
   } finally {
     fs.closeSync(fdOut);
     fs.closeSync(fdErr);
@@ -55,7 +60,9 @@ function adbRaw(args) {
   } catch {
     /* 忽略 */
   }
-  if (err.trim()) process.stderr.write(err);
+  if (failed && !out.trim() && !err.trim()) {
+    process.stderr.write(`[adb] ${args.join(' ')} -> ${failed.message}\n`);
+  }
   return out.trim();
 }
 
@@ -160,6 +167,55 @@ function step(action, waitWhich, waitPattern) {
   return { c0, t0 };
 }
 
+/** 列出容器内已安装实例（`ls files/virtual/data`）。 */
+function listInstances() {
+  try {
+    return runAs('ls files/virtual/data')
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function firstProbeInstance() {
+  return listInstances().find((x) => /^com\.sandbox\.probe_\d+$/.test(x)) || null;
+}
+
+/**
+ * 清掉探针的 Activity，让它下次真正走 onCreate。
+ *
+ * 为什么必须做：`LAUNCH_ACTIVITY` 走 `not-rewritten`，若 `P1$Standard00` 的 task 已在栈顶，
+ * AMS 回 `code=3`（DELIVERED_TO_TOP）⇒ 投给**已有实例**（onNewIntent），`onCreate` 不重跑
+ * ⇒ `x1-result.txt` / `x2-result.txt` 不写新行（2026-12-10 实测踩到）。
+ */
+function clearProbeTask() {
+  const id = firstProbeInstance();
+  if (!id) return;
+  broadcast('STOP', ['--es instance', id]);
+  sleepSync(2500);
+  broadcast('RECONCILE');
+  sleepSync(2500);
+}
+
+/** 取 X3 的两侧结果行（发起方 x3-result.txt + 被调方 p2 的 x3-result.txt）。 */
+function resultLines() {
+  const out = [];
+  for (const inst of listInstances()) {
+    if (!inst.startsWith('com.sandbox.probe')) continue;
+    try {
+      const txt = runAs(`cat files/virtual/data/${inst}/files/x3-result.txt`);
+      for (const l of txt.split('\n')) {
+        if (l.trim()) out.push(`${inst}: ${l.trim()}`);
+      }
+    } catch {
+      /* 该实例没有这个文件 */
+    }
+  }
+  return out;
+}
+
 console.log(`[golden] device=${SERIAL} pkg=${PKG}`);
 
 // 0) 清场
@@ -193,6 +249,9 @@ console.log(`[golden] device=${SERIAL} pkg=${PKG}`);
 
 // 3) 跨 guest 启动（探针 X1 独立入口）—— 采 hook 插桩 + 改写记录
 {
+  // 先清探针 task：否则 ProbeX1Activity 会被 code=3 投递到已有实例（走 onNewIntent），
+  // onCreate 不重跑 ⇒ x1-result.txt 不写新行（2026-12-10 实测踩到）。
+  clearProbeTask();
   const { c0, t0 } = step(
     () =>
       broadcast('LAUNCH_ACTIVITY', [
@@ -205,7 +264,7 @@ console.log(`[golden] device=${SERIAL} pkg=${PKG}`);
   sleepSync(4000);
   broadcast('TASKS');
   waitFor('checks', 'S tasks TASKS slots=');
-  record('step3', newLines('trace', t0, 'start REWRITTEN|start RESULT|start seen'));
+  record('step3', newLines('trace', t0, 'start REWRITTEN|start RESULT|start seen|hook '));
   record('step3', newLines('checks', c0, '^S tasks |^S hook '));
 }
 
@@ -215,8 +274,57 @@ console.log(`[golden] device=${SERIAL} pkg=${PKG}`);
   sleepSync(3000);
   record(
     'step4',
-    newLines('checks', c0, 'adopted orphan|orphan-remains|reclaimed|adopt-scan|^S tasks '),
+    newLines('checks', c0, 'adopted orphan|orphan-remains|reclaimed|adopt-scan|^S tasks |^S hook '),
   );
+}
+
+// 5) 跨 guest + 隐式 intent + data（X2：让 via 打开 bing）
+{
+  clearProbeTask();
+  const { c0, t0 } = step(
+    () =>
+      broadcast('LAUNCH_ACTIVITY', [
+        '--es pkg com.sandbox.probe',
+        '--es activity com.sandbox.probe.ProbeX2Activity',
+      ]),
+    'trace',
+    'start REWRITTEN: ComponentInfo\\{mark.via',
+  );
+  sleepSync(4000);
+  broadcast('TASKS');
+  waitFor('checks', 'S tasks TASKS slots=');
+  record('step5', newLines('trace', t0, 'start REWRITTEN|start RESULT|start seen|hook '));
+  record('step5', newLines('checks', c0, '^S tasks |^S hook '));
+}
+
+// 6) 探针调探针 + 字符串回调（X3：probe → p2）
+{
+  clearProbeTask();
+  const { c0, t0 } = step(
+    () =>
+      broadcast('LAUNCH_ACTIVITY', [
+        '--es pkg com.sandbox.probe',
+        '--es activity com.sandbox.probe.ProbeX3Activity',
+      ]),
+    'trace',
+    'ProbeX3ResultActivity',
+  );
+  sleepSync(3000);
+  record('step6', newLines('trace', t0, 'start REWRITTEN|start RESULT|hook '));
+  record('step6', resultLines());
+  broadcast('TASKS');
+  waitFor('checks', 'S tasks TASKS slots=');
+  record('step6', newLines('checks', c0, '^S tasks |^S hook '));
+}
+
+// 7) 停止实例（看 released / stop 打点）
+{
+  const { c0 } = step(() => {
+    const id = firstProbeInstance();
+    if (id) broadcast('STOP', ['--es instance', id]);
+  });
+  sleepSync(4000);
+  record('step7', newLines('checks', c0, '^S slot |released|stopped|^S tasks '));
 }
 
 // ---------------- 输出 ----------------
