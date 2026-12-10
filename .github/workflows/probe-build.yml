@@ -141,7 +141,7 @@ jobs:
           echo "ABI=$PROBE_ABI"
           # 用 wrapper 构建：Gradle 发行版落在 ~/.gradle/wrapper/dists（已纳入固定 key 缓存）
           chmod +x ./gradlew
-          # 两个 flavor 都要出：main = com.sandbox.probe；p2 = com.sandbox.probe.p2
+          # 两个 flavor 都要出：base = com.sandbox.probe；p2 = com.sandbox.probe.p2
           # （X3 跨 guest 调起+回调需要两个不同包名，容器按包名解析启动目标）
           ./gradlew :probe:assembleDebug -PprobeAbi="$PROBE_ABI" --no-daemon --stacktrace
 
@@ -185,9 +185,9 @@ jobs:
           SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
           BRANCH="$(echo "${GITHUB_REF_NAME:-main}" | tr '/' '_')"
           mkdir -p out
-          SRC="$(ls probe/build/outputs/apk/debug/*-main-debug.apk 2>/dev/null | head -n1)"
+          SRC="$(ls probe/build/outputs/apk/debug/*-base-debug.apk 2>/dev/null | head -n1)"
           if [ -z "$SRC" ]; then
-            echo "::error::未找到 main flavor 产物（期望 *-main-debug.apk）"
+            echo "::error::未找到 base flavor 产物（期望 *-base-debug.apk）"
             ls -R probe/build/outputs/apk || true
             exit 1
           fi

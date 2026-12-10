@@ -72,16 +72,18 @@ android {
      * 容器按包名解析启动目标（`rewriteGuestStartIntent` → `virtualApps[pkg]`），
      * 同一个 APK 装两次包名相同 ⇒ 只能命中一个实例，无法构造跨实例调用。
      *
-     * - `main`  → `com.sandbox.probe`
-     * - `p2`    → `com.sandbox.probe2`（`applicationIdSuffix = "2"`；`namespace` 不变，类名保持一致）
+     * - `base` → `com.sandbox.probe`
+     * - `p2`   → `com.sandbox.probe.p2`（`applicationIdSuffix = ".p2"`；`namespace` 不变，类名保持一致）
      *
-     * 构建：`:probe:assembleMainRelease` / `:probe:assembleP2Release`
+     * **flavor 名不能叫 `main`**：Gradle 已有的 `main` sourceSet 会与它撞键
+     * （实测 `Multiple entries with same key: main=[] and main=[]`，run #80 失败原因）。
+     *
+     * 构建：`:probe:assembleDebug` 出两个；产物 `*-base-debug.apk` / `*-p2-debug.apk`。
      */
     flavorDimensions += "variant"
     productFlavors {
-        create("main") {
+        create("base") {
             dimension = "variant"
-            applicationIdSuffix = ""
         }
         create("p2") {
             dimension = "variant"
