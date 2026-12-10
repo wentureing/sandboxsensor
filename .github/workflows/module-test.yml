@@ -300,6 +300,18 @@ jobs:
         # 反向也查：赋值了但字段不存在（拼错）同样红。
         run: node tools/lint/check-injection-points.mjs ../container
 
+      - name: Check golden contracts (真机基线入库，CI 只校验契约)
+        working-directory: sensor
+        # 2026-12-10：真机采集在本地（tools/golden/collect-device-golden.mjs），
+        # 产物 docs/现状/golden/<sha>.txt 入库，CI 不需要设备。
+        #
+        # **判据是"契约存在 + 关键字段在"，不是 diff**：
+        #   缺失        -> 失败（真回归，例如 onGuestStarted 又被漏挂）
+        #   字段变化    -> 只警告 + 打印实际行（"存在不同也可能是改进"，交给人判断）
+        #   数量变化    -> 不判定
+        # 人工确认某次变化不是改进时，才用 --strict 跑一次。
+        run: node tools/lint/check-golden-contract.mjs
+
       - name: Upload fast-checks report
         if: always()
         # 「测试 <30s 的部分」统一打包：lizard / jscpd / 同名函数 / cppcheck / hook-tables

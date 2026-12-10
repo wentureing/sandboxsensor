@@ -23,8 +23,8 @@
 **下一步**：重构阶段一（`docs/计划/计划-重构阶段一-钩子注入收敛与启动链拆分.md`），
 第一件是 **`handleStartActivity` 拆分**（CCN=31，`onGuestStarted` 漏挂就发生在这段）。
 
-**已知未闭环**：`adoptOrphans` 在"跨 guest 启动"路径上仍会因 `processManager` 无记录而 `orphan-remains`
-（`pm=-`）—— 这是 D-4 的真因，留给阶段二 `InstanceRuntime` 状态收敛。
+**已知未闭环**：`orphan-remains` 只出现在"**无 task 的空闲进程**"上（`taskStub=-`），
+按 `§17.6` 的设计由 `closeSlot` 手动兜底 —— **不是缺口，是设计边界**。
 
 ## 0.1 2026-12-08 ~ 12-10 本轮成果
 
@@ -77,7 +77,7 @@
 | 合成路径「族根」翻译（ROOT_FORM，Java+C++） | ✅ |
 | **process slot 观测 / 会话复用 / 按 task 清理** | ✅ 真机验证（`released stubs slot=0 killed=1/1`） |
 | **三维归属（task / 进程 / 栈顶分开记）** | ✅ **2026-12-10 真机**（`note=shared: task built by <A>, top is <B>`） |
-| **孤儿收养（`adoptOrphans`）** | ⚠️ **部分**：手动 `RECONCILE` / `launchApp` 路径生效；跨 guest 启动路径因 `processManager` 无记录仍 `orphan-remains`（D-4） |
+| **孤儿收养（`adoptOrphans`）** | ✅ **已覆盖**（2026-12-10 实证）：`adopt-scan orphans=[slot=0:pm=mark.via_<TS>, slot=1:pm=com.sandbox.probe_<TS>]` ⇒ **`processManager` 有记录**；有 task 的（slot 0）`adopted orphan` 成功；无 task 的（slot 1）`orphan-remains taskStub=-` 属"空闲进程"，按设计留给 `closeSlot` 兜底 |
 | **注入契约可观测 + CI 静态检查** | ✅ `S hook bind-*` + `check-injection-points.mjs` |
 | **跨 guest 回调（`startActivityForResult`）** | ✅ `X3` 字符串自证 `echoOk=true` |
 | **多窗口 `taskAffinity` 隔离** | ✅ 两个窗口各留一页，切换不丢状态 |
