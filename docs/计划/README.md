@@ -21,6 +21,16 @@
 | 2 | **1.1 `bindEngineHooks()`**（只收 4 项，另 4 项因 Step 顺序留原位） | ✅ `822e16a` | 四项静态检查全过；`check-injection-points` 仍「2 个回调全挂」 |
 | 3 | 镜像文档 / 计划 §1.1 的**语义**同步（4 收 / 4 留的原因表） | ✅ 同批提交 | 文档能说清"为什么另 4 项不能收" |
 | 4 | 两条 CI 检查**首次在 CI 跑**（`check-injection-points`、`check-golden-contract`） | ✅ `module-test #48566098901` success | 两个 step 绿 |
+| 5 | **真机验证新包**（`container-baseline-v150-972e6d5.apk`，versionCode 245） | ✅ 2026-12-10 晚 | X1/X2/X3 全通 + **A 类 12 条契约 12/12**（`baseline-972e6d5.txt`） |
+
+**golden 两份并存（不是替代）**：
+
+| 基线 | 定位 |
+| --- | --- |
+| `baseline-552280b.txt`（143 行） | **重要测试参考**：1.2 拆分后的完整样本 |
+| `baseline-972e6d5.txt`（108 行） | **成功证据**：1.1 + M3-1 落地后零行为影响 |
+
+详见 `../现状/golden/README.md`（含**采集前提**：必须重启容器 + 有活孤儿，否则缺 4 条契约）。
 
 **行号口径**（用户 2026-12-10）：镜像文档**不要求每时每刻精确**，**只在重要开发阶段核对**；价值在**语义正确**，代码不动就不必更新。`check-doc-lines.mjs` 只作阶段性本地工具，**不进 CI**。
 
@@ -28,10 +38,16 @@
 
 ### 1.1b 阶段一之后：M3（**进行中**）
 
-| 步 | 内容 | 状态 |
-| --- | --- | --- |
-| **M3-1** | 新增 `InstanceRuntime` / `ProcessRuntime` / `InstanceRuntimeRegistry` + 单测 R1–R6（零接线） | ✅ `972e6d5`（`module-test` 绿） |
-| M3-2..M3-5 | 影子双写 → 读切换 → 写切换（**必须删旧状态**）→ `claimStub` 原子化 | 📋 待做 |
+| 步 | 内容 | 落点（模块/文件） | 状态 |
+| --- | --- | --- | --- |
+| **M3-1** | 新增 `InstanceRuntime` / `ProcessRuntime` / `InstanceRuntimeRegistry` + 单测 R1–R6 | `core:virtualization` / `process/` | ✅ `972e6d5`（`module-test` 绿） |
+| **M3-2** | 影子双写：旧状态照写，同时写 registry；**读还是旧状态** | `engine/VirtualEngine.kt`（5 处调用点） | 📋 待做 |
+| **M3-3** | 读切换：`slotStatus` / `TASKS` / `adoptOrphans` 改读 registry | `VirtualEngine.kt` + `process/SlotReconciler.kt` | 📋 待做 |
+| **M3-4** | 写切换：`launchApp` / `stopApp` / `closeSlot` / `uninstallApp` 只写 registry，**并删旧状态**（`slots[]` / `runningApps` / `VirtualApp.processSlot` 运行时用途） | `VirtualEngine.kt` + `engine/VirtualProcessManager.kt` | 📋 待做 |
+| **M3-5** | `claimStub` 原子领取（`candidatesFor` + `markInUse` 合一） | `process/InstanceRuntimeRegistry.kt` + `engine/StubRegistry.kt` | 📋 待做 |
+
+**M3-4 的"删旧状态"是硬要求**（度量结论：`core:virtualization` 已占全仓 33.2%、9 天净增 +3 486 行）；
+只加不删会让模块继续涨。见 `../现状/质量/现状-代码演进度量-20261210.md` §三。
 
 ### 1.2 阶段二：状态收敛（**阶段一之后立刻开始**）
 
@@ -95,6 +111,35 @@
 | `计划-process-slot缺陷登记-20261127.md` | **已被主计划吸收**（§九 三个缺陷、§十三 stub 泄漏）；保留作历史，勿单独执行 |
 | `计划-多实例支持缺口清单.md` | **已被主计划吸收**（§12 / §14）；保留作历史 |
 | 原 `计划-第二阶段-槽位缺陷与代理拆分.md` | **2026-12-08 更名为** `计划-第二阶段-进程与生命周期治理.md` |
+
+---
+
+### 1.8 从模块数据看下一步（2026-12-10 度量，`../现状/质量/现状-代码演进度量-20261210.md`）
+
+**全仓 51 890 行 / 15 个模块；依赖无环、无逆向边**（分层健康）。真正的信号在"聚合点"和"无归属的大文件"。
+
+| 模块（行数） | 现状 | 与本计划的关系 |
+| --- | --- | --- |
+| **core:virtualization 17 220（33.2%）** | 唯一聚合点，依赖 8 个 core 模块 | **M3 的全部改动都在这里**；也是"必须删旧状态"的原因 |
+| core:services 8 539 / core:binder 7 883 | 第二大两块；`SystemServiceProxyManager` 2 530 NLOC 是全仓最大单文件 | 计划排在**阶段三**（纯膨胀），本轮不动 |
+| core:hook 3 263（native 另计 7 305） | C++ 热点 `sc_serve_notif` CCN **155** | 阶段三；规则 21 冻结 JNI/hook 入口 |
+
+**`core:virtualization` 内部 Top 6（占 54%）与归属**：
+
+| 文件 | 行数 | 归属 |
+| --- | --- | --- |
+| `engine/VirtualEngine.kt` | 2 959 | **M3（正在动）** |
+| `engine/ActivityThreadHook.kt` | 2 123 | 明确不拆（§三 #2），CCN 热点留阶段三 |
+| `lifecycle/VirtualApplicationManager.kt` | 1 341 | R1 目标已达成，不再动 |
+| `lifecycle/VirtualResourceManager.kt` | 1 128 | ⚠️ **无归属**（登记） |
+| `process/VirtualMultiProcessManager.kt` | 943 | 多进程，不紧急 |
+| `ui/VirtualWindowManager.kt` | 816 | ⚠️ **无归属**（登记） |
+
+**⇒ 对计划的 3 条修正**（已写进第二阶段计划 §0.8.3 / §0.9）：
+
+1. **重构目标是"职责清晰 + 可测"，不是减行数** —— 1.2 拆分后 `VirtualEngine` 仍 2 945 行（同期新增抵消）；
+2. **M3-4 必须删旧状态**，否则两套并存、模块继续涨；
+3. **4 个 >500 行文件（`VirtualResourceManager` 1 128 / `VirtualWindowManager` 816 / `VirtualConfigurationManager` 513 / `StateProbe` 558）没有批次归属** —— 已登记，避免"重构完还剩 4 个没人管的 500+ 行"。
 
 ---
 
