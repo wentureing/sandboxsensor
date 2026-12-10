@@ -150,7 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           KS_PATH="$GITHUB_WORKSPACE/debug.keystore"
-          # 有两个 flavor（main / p2）的产物，全部校验，不要 head -1 只取一个
+          # 有两个 flavor（base / p2）的产物，全部校验，不要 head -1 只取一个
           APKS=$(find probe/build/outputs/apk -name '*.apk' | sort)
           echo "APKs:"; echo "$APKS"
           # 两个工具的输出格式不同：keytool 带冒号（60:AD:A6:...），
