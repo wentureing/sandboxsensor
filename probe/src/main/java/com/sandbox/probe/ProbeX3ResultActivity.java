@@ -10,34 +10,45 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * X3 被调方：收到调用后立刻 setResult(RESULT_OK) 并 finish。
+ * X3 被调方（**只回调，不发起任何东西**）。
  *
- * 与 {@link ProbeX3Activity} 配对，用来验证「跨 guest 的
- * startActivityForResult 回调」能否回到发起方。
+ * 与 {@link ProbeX3Activity}（在 `com.sandbox.probe` 里，**只发起 + 接收回调**）配对。
+ * 本类只做三件事，**绝不调用 `startActivity`**（否则会把发起方的前台抢走，回调就收不到）：
+ *   ① 读入参 `x3_token`
+ *   ② `setResult(RESULT_OK, {echo: token, seq: <ts>})` —— **原样回显**，让发起方用字符串自证
+ *   ③ `finish()`
  *
- * 判据（写 `files/x3-result.txt`）：
- *   X3b received caller=<getCallingPackage()> seq=<时间戳>
- *
- * **不建 View**（同 ProbeX3Activity 的理由）。
+ * 不建 View（容器内 guest Resources 常未绑好）。
  */
 public class ProbeX3ResultActivity extends Activity {
 
     private static final String TAG = "PROBE";
+    private static final String EXTRA_TOKEN = "x3_token";
+    private static final String EXTRA_ECHO = "x3_echo";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         long seq = System.currentTimeMillis();
+        String token = null;
+        try {
+            Intent in = getIntent();
+            token = in == null ? null : in.getStringExtra(EXTRA_TOKEN);
+        } catch (Throwable t) {
+            appendLine("X3b FAIL read token threw " + t.getClass().getSimpleName());
+        }
         String caller;
         try {
             caller = getCallingPackage();
         } catch (Throwable t) {
             caller = "threw:" + t.getClass().getSimpleName();
         }
-        appendLine("X3b received caller=" + (caller == null ? "-" : caller) + " seq=" + seq);
-        Log.i(TAG, "X3b received caller=" + caller + " seq=" + seq);
+        appendLine("X3b received caller=" + (caller == null ? "-" : caller)
+                + " seq=" + seq + " token=" + token);
+        Log.i(TAG, "X3b received caller=" + caller + " token=" + token);
         try {
             Intent out = new Intent();
+            out.putExtra(EXTRA_ECHO, token);   // 原样回显，发起方用字符串比对
             out.putExtra("seq", seq);
             setResult(RESULT_OK, out);
         } catch (Throwable t) {

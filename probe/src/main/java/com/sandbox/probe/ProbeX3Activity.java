@@ -13,22 +13,22 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 /**
- * X3 发起方：验证**跨 guest 的 startActivityForResult 回调**能否正常返回。
+ * X3 发起方（**只发起 + 接收回调**，不负责被调）。
  *
- * 为什么必须用两个包名：容器解析启动目标时按**包名**取实例
- * （`ActivityBinderWrap.rewriteGuestStartIntent` → `virtualApps[pkg]`），
- * 同一个 APK 装两次包名相同 ⇒ 只能命中一个实例，无法构造"跨实例"调用。
+ * 与 {@link ProbeX3ResultActivity}（在 `com.sandbox.probe.p2` 里，**只负责回调**）配对，
+ * 验证**跨 guest 的 startActivityForResult 回调**能否带着**字符串**正常返回。
  *
- * 目标包名可配：`adb shell setprop debug.probe.x3.target com.sandbox.probe.p2`
- * （缺省 `com.sandbox.probe.p2`，即 p2 flavor）。目标 Activity 类名固定为
- * `com.sandbox.probe.ProbeX3ResultActivity`（两个变体的 namespace 相同，类名一致）。
+ * 协议（用字符串自证，不只看 resultCode）：
+ *   X3a 发起：带 `token = X3-<ts>-<rand>`，requestCode = 0x1234
+ *   X3b 被调：`setResult(RESULT_OK, {echo: token, seq: <ts>})`
+ *   X3c 回调：**必须** `echo == token` 才算 ok —— 这样能证明
+ *             "回调来自本次请求"，而不是某个串了的结果
  *
- * 判据（写 `files/x3-result.txt`，容器用 `COLLECT_OUT` 回收）：
- *   X3a 发起：requestCode=4660 target=<pkg>/ProbeX3ResultActivity
- *   X3c 回调：resultCode=-1(RESULT_OK)、seq 与 X3b 写回的一致 ⇒ ok
+ * 为什么不建 View：容器内 guest Resources 常未绑好，`new TextView(this)` 会抛
+ * `Resources$NotFoundException`，探针在进入逻辑前就死。
  *
- * 不建任何 View（容器内 guest Resources 常未绑好，new TextView 会抛
- * Resources$NotFoundException，整个探针在进入逻辑前就死）。
+ * 目标包名从 `getFilesDir()/probe-x3-target.txt` 读（缺省 `DEFAULT_TARGET`）；
+ * `getprop` 源已随 `ProbeSuite.GETPROP_ENABLED` 停用。
  */
 public class ProbeX3Activity extends Activity {
 
@@ -37,17 +37,25 @@ public class ProbeX3Activity extends Activity {
     /** 第二个探针变体的包名（`probe/build.gradle.kts` 的 `p2` flavor：applicationIdSuffix=".p2"）。 */
     private static final String DEFAULT_TARGET = "com.sandbox.probe.p2";
 
+    private static final String EXTRA_TOKEN = "x3_token";
+    private static final String EXTRA_ECHO = "x3_echo";
+
+    /** 本次请求的 token（发起时生成，回调时比对）。 */
+    private String token;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String target = readTarget();
+        token = "X3-" + System.currentTimeMillis() + "-" + (int) (Math.random() * 100000);
         appendLine("X3a launch req=" + REQ_X3 + " target=" + target
-                + "/com.sandbox.probe.ProbeX3ResultActivity");
-        Log.i(TAG, "X3a launch req=" + REQ_X3 + " target=" + target);
+                + "/com.sandbox.probe.ProbeX3ResultActivity token=" + token);
+        Log.i(TAG, "X3a launch req=" + REQ_X3 + " target=" + target + " token=" + token);
         try {
             Intent i = new Intent(Intent.ACTION_MAIN);
             i.setClassName(target, "com.sandbox.probe.ProbeX3ResultActivity");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.putExtra(EXTRA_TOKEN, token);
             startActivityForResult(i, REQ_X3);
         } catch (Throwable t) {
             appendLine("X3a FAIL launch threw " + t.getClass().getSimpleName()
@@ -60,14 +68,17 @@ public class ProbeX3Activity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        String seq = data == null ? "-" : String.valueOf(data.getLongExtra("seq", -1L));
+        String echo = data == null ? null : data.getStringExtra(EXTRA_ECHO);
+        long seq = data == null ? -1L : data.getLongExtra("seq", -1L);
         boolean reqOk = requestCode == REQ_X3;
         boolean resOk = resultCode == RESULT_OK;
-        boolean seqOk = data != null && data.getLongExtra("seq", -1L) > 0;
-        String verdict = (reqOk && resOk && seqOk) ? "ok" : "FAIL";
+        boolean echoOk = token != null && token.equals(echo);
+        String verdict = (reqOk && resOk && echoOk) ? "ok" : "FAIL";
         String line = "X3c cb " + verdict
-                + " req=" + requestCode + " res=" + resultCode + " seq=" + seq
-                + " reqOk=" + reqOk + " resOk=" + resOk + " seqOk=" + seqOk;
+                + " req=" + requestCode + " res=" + resultCode
+                + " seq=" + seq
+                + " tokenIn=" + token + " echo=" + echo
+                + " reqOk=" + reqOk + " resOk=" + resOk + " echoOk=" + echoOk;
         appendLine(line);
         Log.i(TAG, line);
         finish();
@@ -88,12 +99,7 @@ public class ProbeX3Activity extends Activity {
         }
     }
 
-    /**
-     * 读目标包名：**只读磁盘**（`getFilesDir()/probe-x3-target.txt`）。
-     *
-     * 2026-12-08：`getprop` 源随 `ProbeSuite.GETPROP_ENABLED` 一并停用（用户要求暂停探针
-     * 的 `Runtime.exec`）。定位完 suite 读取问题后再评估是否恢复。
-     */
+    /** 读目标包名：只读磁盘 `getFilesDir()/probe-x3-target.txt`，缺省 `DEFAULT_TARGET`。 */
     private String readTarget() {
         String fromFile = null;
         try {
