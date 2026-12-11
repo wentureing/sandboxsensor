@@ -30,6 +30,52 @@
 
 ---
 
+## 一之二、跨 guest 启动的**预期生命周期**（2026-12-11 定，回答"以前那些奇怪现象的预期是什么"）
+
+> 场景：guest A 里 `startActivity` 唤起 guest B（如 探针 → `mark.via/mark.via.Shell`）。
+> 这是本项目历史上"最奇怪"的一条链路（Activity 不执行、进程被杀、task 折叠都出在这里）。
+
+### 预期序列（7 步，每步都有判据打点）
+
+| # | 步骤 | 代码位置 | 预期判据（`checks.log` / `debug-trace.log`） |
+| --- | --- | --- | --- |
+| 1 | A 发起 `startActivity` | `ActivityBinderWrap` / `ActivityManagerProxy.handleStartActivity` | `start REWRITTEN: ComponentInfo{B/…} -> …P<n>$StandardNN` |
+| 2 | 改写：target→stub、写 `INSTANCE_ID`、**保留 `resultTo`** | `rewriteGuestStartIntent` | 同上的 `resultTo=true`、`instance=B_<ts>`、`slot=n` |
+| 3 | 系统启动 stub | AMS | `Start proc …:pN` / 无（进程已在） |
+| 4 | **B 已在跑 ⇒ 复用原进程**（不重建、**不杀**） | — | `pid` 不变；**不得出现** `killed=N/N` |
+| 5 | 回调：`onGuestStarted` → `adoptOrphans`（防抖 2s） | `VirtualEngine.bindEngineHooks` | `hook guest-started stub=…` + `guest-start-result cb=true` |
+| 6 | 若 B 无租约（跨 guest 不经 `launchApp`）⇒ 收养 | `SlotStateService.adoptOrphans` | `adopt-scan orphans=[…]` →（**有 task 时**）`adopted orphan slot=n instance=B_… via=intent` |
+| 7 | B 的 Activity 进 `onCreate`/`onResume` | 框架 | B 的 `breadcrumb-<pid>.log` 出现 `cb onActivityResumed` |
+
+### 预期**不**发生的事（这才是"奇怪现象"的判据）
+
+| 不该发生 | 为什么 | 若出现 ⇒ 说明 |
+| --- | --- | --- |
+| **`released stubs slot=n killed=1/1`** | 跨 guest 启动**只启动**，不停止任何实例 | 有代码路径误调了 `stopApp`/`closeSlot`（**D9 的待定位项**） |
+| B 的进程被重建（pid 变化） | 已在跑就复用 | 进程被误杀 |
+| 同一 stub 被两个实例占用 | `claim` 原子领取（P3-2） | 领取路径绕过 `claim` |
+| `TASKS` 出现 `state=CONFLICT` | `taskMismatch` 已降级为 `RUNNING + note=shared`（R-k） | 真的多租约同槽 |
+
+### 预期**是正常**但看起来像 bug 的事
+
+| 现象 | 原因 | 结论 |
+| --- | --- | --- |
+| `TASKS` 显示 `note=shared: task built by A, top is B` | **三维归属**：task 归 A、进程与栈顶归 B，这是 AOSP `ActivityStarter.computeTargetTask` 的正常形态（R-j） | **不是 bug** |
+| `adopt-scan` 报了孤儿但没 `adopted orphan` | 无 task 的孤儿（`taskStub=-`）**按设计不收养**，留给 `closeSlot` 手动兜底（R-l） | **不是缺口** |
+| B 的 task 与 A 的 task 在 `TASKS` 里分属不同 slot | 跨 slot 跳转（§三.3 待确认） | 待验证 |
+
+### 现状达成度（2026-12-11，容器 `5d5a3fd`）
+
+| 步骤 | 状态 | 证据 |
+| --- | --- | --- |
+| 1–2 改写 | ✅ | `X3c`/`X1` 的 `start REWRITTEN` |
+| 4 复用进程 | ✅（本次未见 `killed`） | 本次 X1/X3 后 `pid` 未变 |
+| 5–6 收养 | ✅（`adopt-scan` 有；`adopted orphan` 需"有 task 的孤儿"，不可稳定制造） | `证据-golden-5d5a3fd.txt` |
+| 7 Activity 执行 | ✅ | `X3c cb ok … echoOk=true` |
+| **"不得 `killed=1/1`"** | ⚠️ **D9 仍未定位触发者** | §三.2 |
+
+---
+
 ## 二、已知缺陷
 
 | # | 缺陷 | 状态 |
