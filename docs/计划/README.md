@@ -357,6 +357,9 @@ M3-4 之后   S-2（拆 VirtualEngine）、S-1（拆 SystemServiceProxyManager�
 
 1. 所有代码改动走 `../输出/变更/` 流程（落盘计划 → 等确认 → 改 → 追加实际 diff）
 2. **一次只 dispatch 一个编译 CI，明确指定容器或探针**（见 `../../AGENTS.md`）
+   - **例外（用户 2026-12-11）**：**较大改动可以同时 dispatch `module-test` 与 `container-build`**，
+     不必等测试绿再打包 —— 两者并行，产物到了先验真机、测试结果后到再核对。
+     判据：改动涉及 ≥3 文件或触碰 hook/路径/槽位状态（如 M3-2/M3-3/M3-4）
 3. 计划里引用"已验证"的结论时，必须指向 `../输出/记录/` 里的实测证据，不能只引计划本身
 4. **文档 / 计划 / 设计提交不触发 CI**：四个 workflow 的 `on:` 都只有 `workflow_dispatch`，
    **不要为纯文档提交去 dispatch 编译**；需要验证时才显式 dispatch 一次。
