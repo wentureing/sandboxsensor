@@ -160,7 +160,7 @@
 | `lifecycle/VirtualApplicationManager.kt` | 1 341 | R1 目标已达成，不再动 |
 | `lifecycle/VirtualResourceManager.kt` | 1 128 | ⚠️ **无归属**（登记） |
 | `process/VirtualMultiProcessManager.kt` | 943 | 多进程，不紧急 |
-| `ui/VirtualWindowManager.kt` | 816 | ⚠️ **无归属**（登记） |
+| `window/VirtualWindowManager.kt` | 816 | ⚠️ **无归属**（登记） |
 
 **⇒ 对计划的 3 条修正**（已写进第二阶段计划 §0.8.3 / §0.9）：
 
