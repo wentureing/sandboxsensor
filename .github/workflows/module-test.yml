@@ -68,7 +68,9 @@ jobs:
           ref: ${{ inputs.ref || 'main' }}
           path: container
           persist-credentials: false
-          fetch-depth: 1
+          # 200 而非 1：本 job 同时跑 fast-checks，其中 `change-coupling` 要读 git 历史
+          # （浅 clone 只有 1 个提交 ⇒ 永远输出"没有满足阈值的"）。容器仓库约 300 提交。
+          fetch-depth: 200
 
       - name: Checkout sensor repo (analysis scripts)
         uses: actions/checkout@v4

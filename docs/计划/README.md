@@ -364,6 +364,14 @@ M3-4 之后   S-2（拆 VirtualEngine）、S-1（拆 SystemServiceProxyManager�
 3. 计划里引用"已验证"的结论时，必须指向 `../输出/记录/` 里的实测证据，不能只引计划本身
 4. **文档 / 计划 / 设计提交不触发 CI**：四个 workflow 的 `on:` 都只有 `workflow_dispatch`，
    **不要为纯文档提交去 dispatch 编译**；需要验证时才显式 dispatch 一次。
+4b. **非核心模块的重构不触发容器编译**（用户 2026-12-11）：
+   | 改动范围 | 跑什么 |
+   | --- | --- |
+   | `docs/` / `tools/` / `.github/` / `probe/` | **不跑**（工具脚本有本地毫秒检查） |
+   | `app/` / `feature/` 的**非核心**重构（如移包、改名） | **只跑 `module-test`**（它含 `compile-app` job，能查编译） |
+   | `core/*`（尤其 hook/路径/槽位状态） | `module-test` + `container-build`（需要真机产物） |
+   **理由**：容器编译 4–5 分钟、只产 APK；而 `app` 层编译错误由 `module-test` 的 `compile-app` job 已经覆盖。
+
 5. **改 `.github/workflows/*.yml` 必须本地 YAML 校验后再 push**：
 
    ```powershell
