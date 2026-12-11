@@ -245,6 +245,12 @@ jobs:
           echo "===== Kotlin weak（忽略标识符差异；排除测试样板头噪声）=====" | tee -a /tmp/fast-checks/all.txt
           jscpd container/core --pattern '**/*.kt' --min-tokens 30 --threshold 5 \
             --mode weak --ignore '**/src/test/**' --reporters consoleFull 2>&1 | tee -a /tmp/fast-checks/all.txt | tail -80 || true
+          # 小阈值专抓"调用点样板"（Boundary red flag 的 A 类表现：
+          # runCatching { X.y() } / getSystemService(..) as? X / if (!::x.isInitialized) 这类重复保护）。
+          # 阈值 15 tokens / 3 行：低于常规重复检测，只用来观察样板密度，不设门禁。
+          echo "===== Kotlin call-site boilerplate（min-tokens 15 / min-lines 3）=====" | tee -a /tmp/fast-checks/all.txt
+          jscpd container/core --pattern '**/*.kt' --min-tokens 15 --min-lines 3 --threshold 2 \
+            --mode weak --ignore '**/src/test/**' --reporters consoleFull 2>&1 | tee -a /tmp/fast-checks/all.txt | tail -60 || true
 
       # 同名函数跨文件 —— **本项目"重复实现"的真实形态**
       # 已实证：isVirtualPackage 6 份、registerVirtualApp 3 份、getInstanceForPid 3 份，
@@ -364,6 +370,37 @@ jobs:
         working-directory: sensor
         continue-on-error: true
         run: node tools/metrics/encapsulation.mjs --repo ../container --top 15 --min-lines 150 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+
+      # 静态检查（秒级）：这几类错误的代价是"CI 编译失败"，本地能拦就不该等 2 分钟编译。
+      # 历史事故：KDoc 未闭合 / 漏 import / import 路径写错 / 重复 import —— 全部由这几条拦住。
+      - name: Static checks (lint / imports / dup-imports / jni-contract)
+        working-directory: sensor
+        continue-on-error: true
+        run: |
+          set +e
+          {
+            echo "===== kotlin-lint（括号 / KDoc 未闭合 / 注释未闭合）====="
+            node tools/lint/kotlin-lint.mjs ../container/core ../container/app ../container/feature
+            echo "===== check-imports（漏 import / 嵌套类写法 / 路径写错）====="
+            node tools/lint/check-imports.mjs ../container/core ../container/app ../container/feature
+            echo "===== check-duplicate-imports（重复 import → Conflicting import）====="
+            node tools/lint/check-duplicate-imports.mjs ../container
+            echo "===== check-jni-contract（Kotlin external ↔ C++ 导出）====="
+            node tools/lint/check-jni-contract.mjs
+          } 2>&1 | tee -a /tmp/fast-checks/all.txt
+
+      # 架构信号（report only）：一个查"多出来的抽象"，一个查"漏出来的约束"。
+      - name: Architecture signals (over-engineering / Boundary red flags)
+        working-directory: sensor
+        continue-on-error: true
+        run: |
+          set +e
+          {
+            echo "===== over-engineering（单实现接口 / 纯转发 / 只在测试用）====="
+            node tools/metrics/over-engineering.mjs --repo ../container --show R1,R3
+            echo "===== patch-smells（Boundary red flag：前置条件外泄 / 防御包裹 / 类型转换 / 修补类）====="
+            node tools/metrics/patch-smells.mjs --repo ../container
+          } 2>&1 | tee -a /tmp/fast-checks/all.txt
 
       - name: Upload fast-checks report
         if: always()

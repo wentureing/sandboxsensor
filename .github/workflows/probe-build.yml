@@ -52,6 +52,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 探针检测项 ID 契约（golden 106 项）：增删检测项必须同步 golden，
+      # 否则探针报告的下游解析（docs/输出/探针-检测项清单.md / golden）会对不上。
+      - name: Probe IDs golden check
+        continue-on-error: true
+        run: node tools/lint/check-probe-ids.mjs 2>&1 | tail -20
+
       # ---------- 缓存 1：Android SDK 组件（固定 key） ----------
       - name: Cache Android SDK (fixed key)
         id: sdk-cache
