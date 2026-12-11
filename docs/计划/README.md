@@ -17,8 +17,8 @@
 | ✅ | 阶段一 1.2 | `handleStartActivity` 拆分 170→67 行 | `core:binder` | 12/12 契约（`552280b`） | — |
 | ✅ | 阶段一 1.1 | `bindEngineHooks()` 收 4 项（另 4 项留原位） | `core:virtualization` | 4 项静态检查 + 12/12（`972e6d5`） | — |
 | ✅ | M3-1 | `InstanceRuntime` / `ProcessRuntime` / `Registry` + R1–R6 单测 | `core:virtualization/process` | `module-test` 绿（零接线） | — |
-| **1** | **M3-2 影子双写** | 旧状态照写，同时写 registry；**读仍走旧状态** | `engine/VirtualEngine.kt`（5 处） | `TASKS`/`LIST` 逐字不变；registry 快照与旧状态一致 | 无 |
-| **2** | **D-1′**（可与 1 并行） | `StateProbe.fieldOf` → 用 `diag/Reflect.fieldOf`，删 11 行 | `core:virtualization` | `grep "fun fieldOf"` 只剩 1 处 | 无 |
+| **1** | **M3-2 影子双写** 🟡 已实现（`46cb88a`，待 CI/真机） | 旧状态照写，同时写 registry；**读仍走旧状态** | `engine/VirtualEngine.kt`（5 处） | `TASKS`/`LIST` 逐字不变；registry 快照与旧状态一致 | 无 |
+| **2** | **D-1′** ✅ 已实现（`46cb88a`） | `StateProbe.fieldOf` → 用 `diag/Reflect.fieldOf`，删 11 行 | `core:virtualization` | `dup-funcs` 30→29 组（已实测） | 无 |
 | **3** | **M3-3 读切换** | `slotStatus`/`TASKS`/`adoptOrphans` 改读 registry | `VirtualEngine` + `SlotReconciler` | 输出逐字不变；X1/X2 不回归 | 1 |
 | **4** | **M3-4 写切换 + 删旧状态** | 只写 registry；**删** `slots[]` / `runningApps` / `processSlot` 运行时用途 | `VirtualEngine` + `VirtualProcessManager` | `slot-mismatch` 消失；重采 golden 12/12；**体积首次下降** | 3 |
 | **5** | **M3-5 `claimStub` 原子化** | `candidatesFor`+`markInUse` 合一 | `InstanceRuntimeRegistry` + `StubRegistry` | 并发单测 + `LAUNCH_NEW ×3` 不折叠 | 4 |
