@@ -341,6 +341,13 @@ jobs:
         continue-on-error: true
         run: node tools/metrics/dup-funcs.mjs --repo ../container 2>&1 | tee -a /tmp/fast-checks/all.txt || true
 
+      # 变更耦合（规则 24 配套）：哪些文件总是一起改 ⇒ 隐性职责耦合 / 胶水耦合。
+      # 只读 git，零依赖；本地受限环境用 `--log-file`（Node 子进程管道会 EPERM）。
+      - name: Change coupling (files that change together)
+        working-directory: sensor
+        continue-on-error: true
+        run: node tools/metrics/change-coupling.mjs --repo ../container --top 15 --min 3 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+
       - name: Upload fast-checks report
         if: always()
         # 「测试 <30s 的部分」统一打包：lizard / jscpd / 同名函数 / cppcheck / hook-tables
