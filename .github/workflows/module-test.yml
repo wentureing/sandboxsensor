@@ -10,6 +10,12 @@ name: module-test
 #
 # 约定：**拆出新模块时，同一个提交里加一个 <Module>Test.kt**；
 #       并把模块名加到下面的默认 modules 列表里。
+#
+# ⚠️ 命名说明（2026-12-11）：`cpp-core-test` job **不只跑 C++ 测试** ——
+#   它还跑全部 fast-checks（lizard / cppcheck / jscpd / 同名函数 /
+#   module-deps / dup-funcs / change-coupling / golden-contract / injection-points / hook-tables）。
+#   fast-checks 是后来并入的，job 名是历史遗留。**改这些检查请找 `cpp-core-test` job**，
+#   结果在 `fast-checks-report` artifact 的 all.txt 里。
 
 on:
   workflow_dispatch:
@@ -346,11 +352,11 @@ jobs:
       # 变更耦合（规则 24 配套）：哪些文件总是一起改 ⇒ 隐性职责耦合 / 胶水耦合。
       # 只读 git，零依赖；本地受限环境用 `--log-file`（Node 子进程管道会 EPERM）。
       # 指标对齐成熟链路：时间窗口(20d，更早是上游 fork 前历史) + support/confidence/**lift**（剔除"都改得勤"的假信号）
-      # + max-changeset(30) 排除大重构 + min-commits(3) 过滤低频噪声。
+      # + max-changeset(30) 排除大重构 + min-commits(3) 过滤低频噪声 + merge-commits(2) 顺序相邻两个提交算一次变更集。
       - name: Change coupling (files that change together)
         working-directory: sensor
         continue-on-error: true
-        run: node tools/metrics/change-coupling.mjs --repo ../container --top 15 --min 3 --min-commits 3 --since 20 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+        run: node tools/metrics/change-coupling.mjs --repo ../container --top 15 --min 3 --min-commits 3 --since 20 --merge-commits 2 2>&1 | tee -a /tmp/fast-checks/all.txt || true
 
       - name: Upload fast-checks report
         if: always()

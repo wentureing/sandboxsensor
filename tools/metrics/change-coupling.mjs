@@ -40,6 +40,14 @@ const minCo = num('--min', 3);
 const maxChangeset = num('--max-changeset', 30);
 const top = num('--top', 20);
 const commitLimit = num('--commits', 1000);
+/**
+ * 相邻提交合并：把**顺序相邻**的 N 个提交视为一次变更集。
+ *
+ * 用户口径（2026-12-11）：不用时间间隔（不可靠 —— 同一次重构可能跨几小时），
+ * 改用**提交顺序**：连续 N 个提交的文件并集算一起改。
+ * N=1 即"每个提交单独算"（旧行为）。
+ */
+const mergeCommits = Math.max(1, num('--merge-commits', 2));
 const logFile = arg('--log-file', null);
 const includeTests = argv.includes('--include-tests');
 const strict = argv.includes('--strict');
@@ -81,6 +89,26 @@ for (const raw of log.split('\n')) {
 
 const cutoff = new Date(Date.now() - sinceDays * 24 * 3600 * 1000);
 
+/**
+ * 按**提交顺序**把相邻 N 个提交合成一个变更集（N=1 时原样返回）。
+ * git log 是倒序（最新在前），所以 `slice(i, i+N)` 就是时间上相邻的一组。
+ */
+function mergeAdjacent(list, n) {
+  if (n <= 1) return list;
+  const out = [];
+  for (let i = 0; i < list.length; i += n) {
+    const group = list.slice(i, i + n);
+    out.push({
+      sha: group[0].sha,
+      date: group[0].date,
+      files: group.flatMap((c) => c.files),
+    });
+  }
+  return out;
+}
+
+const merged = mergeAdjacent(commits, mergeCommits);
+
 /** 统计一组提交：pair 共现 + 文件提交数。 */
 function analyze(list) {
   const fileCommits = new Map();
@@ -103,8 +131,8 @@ function analyze(list) {
   return { fileCommits, pairCount, total: used };
 }
 
-const win = analyze(commits.filter((c) => c.date && c.date >= cutoff));
-const all = analyze(commits);
+const win = analyze(merged.filter((c) => c.date && c.date >= cutoff));
+const all = analyze(merged);
 
 // ---- 组装 pair（以窗口为主，全史作对照） ----
 const rows = [];
