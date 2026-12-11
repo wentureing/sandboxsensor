@@ -52,10 +52,10 @@ for (const [f, t] of src) {
     // P1：前置条件外泄（按符号聚合）
     const m1 = l.match(/!::(\w+)\.isInitialized/);
     if (m1) bump(p1, m1[1]);
-    // P2：防御包裹（按被包裹的调用名聚合）
+    // P2：防御包裹（按被包裹的调用名聚合；无法归因时按文件聚合，避免一个 <inline> 吞掉所有信号）
     const m2b = l.match(/runCatching\s*\{\s*(\w+)\.(\w+)\s*\(/);
     if (m2b) bump(p2, `${m2b[1]}.${m2b[2]}`);
-    else if (/runCatching\s*\{/.test(l)) bump(p2, '<inline>');
+    else if (/runCatching\s*\{/.test(l)) bump(p2, `(inline) ${relative(repo, f)}`);
     // P3：类型转换样板（按服务名聚合）
     const m3 = l.match(/getSystemService\(([^)]*)\)\s*as\?/);
     if (m3) bump(p3, m3[1].trim());
