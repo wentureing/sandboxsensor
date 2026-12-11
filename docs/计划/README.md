@@ -23,7 +23,7 @@
 | 序 | 批次 | 内容 | 判据 |
 | --- | --- | --- | --- |
 | **P1-1** | `SlotStateFacade` 契约 + 实现骨架 🟡 **已实现（`ab79499`，未接线）** | 持有 `InstanceRuntimeRegistry`，暴露 `attachState/detachState/leases()/records()/detachSlot()`；**先不接到 `VirtualEngine`** | 编译通过 + `SlotStateFacadeTest` **R7–R10** 绿；生产路径 `grep` = 0 |
-| **P1-2** | `ProcessLauncher` + `LaunchHandle` 契约（§10.2 的句柄模型） | start/stop 唯一入口，外部只拿句柄、看不到 slot；**先不接线** | 纯 JVM 契约测试（句柄携带 instanceId/slot，外部 API 不暴露 slot） |
+| **P1-2** | `ProcessLauncher` + `LaunchHandle` 契约（§10.2 的句柄模型） 🟡 **已实现（`56100c7`，未接线）** | start/stop 唯一入口，外部只拿句柄、看不到 slot；**先不接线** | 纯 JVM 契约测试 **L1–L5** 绿；生产路径 `grep` = 0 |
 | **P1-3** | `InstanceRuntime` 补齐后续功能需要的字段（`attachedAtMs` 已有；评估是否要 `lastActiveMs`） | 数据类 | 单测 |
 
 **契约先行的三条约定**（避免"死代码"被误用）：
