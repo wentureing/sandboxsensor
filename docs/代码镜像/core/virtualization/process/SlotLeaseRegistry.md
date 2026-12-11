@@ -1,3 +1,14 @@
+# SlotLeaseRegistry（已退役，2026-12-11）
+
+> **状态：已删除**（P4-2，容器 121ab7e）。本文件保留为历史记录。
+>
+> **现在看哪里**：租约信息由 InstanceRuntimeRegistry 承载（InstanceRuntime.slot / stubs / taskId / attachedAtMs），
+> 读写统一经 SlotStateFacade（leaseOf / leases / 
+oteTaskId / eleaseStubByClass）。
+> 删除原因：它与 registry 是同一份事实的两种记录，双写必然产生 STALE 幽灵（slot-source legacyOnly>0）。
+
+---
+
 # SlotLeaseRegistry
 
 > 代码：`core/virtualization/src/main/java/com/nextvm/core/virtualization/process/SlotLeaseRegistry.kt`
