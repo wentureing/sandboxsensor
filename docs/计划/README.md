@@ -10,33 +10,62 @@
 > **用户口径**：近期只做重构，不夹带功能与缺陷修复。
 > **与下面旧行冲突时以本节为准**（旧行保留作历史）。
 
-### 1.0 近期重构顺序（**唯一执行表**）
+### 1.0 近期重构顺序（**唯一执行表**，2026-12-11 按用户口径重排）
 
-| 序 | 批次 | 内容 | 落点 | 判据 | 前置 |
-| --- | --- | --- | --- | --- | --- |
-| ✅ | 阶段一 1.2 | `handleStartActivity` 拆分 170→67 行 | `core:binder` | 12/12 契约（`552280b`） | — |
-| ✅ | 阶段一 1.1 | `bindEngineHooks()` 收 4 项（另 4 项留原位） | `core:virtualization` | 4 项静态检查 + 12/12（`972e6d5`） | — |
-| ✅ | M3-1 | `InstanceRuntime` / `ProcessRuntime` / `Registry` + R1–R6 单测 | `core:virtualization/process` | `module-test` 绿（零接线） | — |
-| **1** | **M3-2 影子双写** 🟡 已实现（`46cb88a`，待 CI/真机） | 旧状态照写，同时写 registry；**读仍走旧状态** | `engine/VirtualEngine.kt`（5 处） | `TASKS`/`LIST` 逐字不变；registry 快照与旧状态一致 | 无 |
-| **2** | **D-1′** ✅ 已实现（`46cb88a`） | `StateProbe.fieldOf` → 用 `diag/Reflect.fieldOf`，删 11 行 | `core:virtualization` | `dup-funcs` 30→29 组（已实测） | 无 |
-| **3** | **M3-3 读切换（含 3b：`pm=-` 孤儿补偿）** | `slotStatus`/`TASKS`/`adoptOrphans` 改读 registry；**`adoptOrphans` 的 instanceId 增加回退链**：`processManager` → `TaskSnapshot.instanceId`（`baseIntent` 的 `INSTANCE_ID`） | `VirtualEngine` + `SlotReconciler` | 输出逐字不变；X1/X2 不回归；**`pm=-` 的孤儿也能 `adopted orphan`（打点 `via=intent`）** | 1 |
-| **3c** | **M3-3c 胶水收口**（**新增，M3-4 之前**） | 把 `shadowAttach/Detach` / `currentLeases` / `slotRecords` + 5 个 detach 点收进 `process/SlotStateFacade`；改名去 `shadow`；补 R7–R9 单测 | `process/SlotStateFacade.kt`（新） | `VirtualEngine` 行数回落 **≤2 990**；`grep shadowDetach` 在门面剩 **0**；纯 JVM 测三分支 | 3 |
-| **4** | **M3-4 写切换 + 删旧状态** | 只写 registry；**删** `slots[]` / `runningApps` / `processSlot` 运行时用途 | `VirtualEngine` + `VirtualProcessManager` | `slot-mismatch` 消失；重采 golden 12/12；**体积首次下降**（`VirtualEngine` 行数不增） | 3c |
-| **5** | **M3-5 `claimStub` 原子化** | `candidatesFor`+`markInUse` 合一 | `InstanceRuntimeRegistry` + `StubRegistry` | 并发单测 + `LAUNCH_NEW ×3` 不折叠 | 4 |
-| **6** | **stub 命名编译期一致性** | KSP 生成 `StubCatalog` + 构建期校验 manifest | `core:model` + `app` + 新 KSP processor | 改名字/数量/删组件**构建失败** | 设计已就绪 |
-| **7** | **S-1 拆代理族** | `SystemServiceProxyManager` 3 532 行 → 5 文件（顺带收 `invokeOriginal` ×13） | `core:binder` | 每文件 ≤800 行；`proxyDefaultFor` 单测 | 可并行 |
-| **8** | **S-2 拆 `VirtualEngine`** | `Launch` / `Stop` / `InstalledApps` / `SlotState` 四块 | `core:virtualization/engine` | 门面公开 ≤15；golden 12/12 | **M3-4 之后** |
-| 随时 | S-3 / T-1 / T-2 | 4 个无归属大文件判定；`proxyDefaultFor`、`handleStart` 决策外移 | 见设计文档 | 每块有纯 JVM 测 | — |
-| ❌ | 阶段三 | `native-hook.cpp` / `ActivityThreadHook` / 阶段三纯膨胀 | — | — | 不在近期 |
+> **用户口径（2026-12-11）**：**先分割和重构，后完善进程生命周期**；
+> **允许契约先行**（可以先提交"编译通过但未接线"的源码）；最后由**集中替换**旧功能。
+>
+> **为什么先结构后功能**：在干净结构上做行为变更，出错容易定位、回退范围小；
+> 反之（边改结构边改行为）一旦 golden 变红，分不清是"搬迁错了"还是"功能改错了"。
 
-**顺序理由**：
+#### P1 契约层（**可先写、不接线**）
 
-| 约束 | 说明 |
+| 序 | 批次 | 内容 | 判据 |
+| --- | --- | --- | --- |
+| **P1-1** | `SlotStateFacade` 契约 + 实现骨架 | 持有 `InstanceRuntimeRegistry`，暴露 `attachState/detachState/leases()/records()/detachSlot()`；**先不接到 `VirtualEngine`** | 编译通过 + `SlotStateFacadeTest` R7–R9（合并去重 / legacyOnly / reattach 自愈）绿 |
+| **P1-2** | `ProcessLauncher` + `LaunchHandle` 契约（§10.2 的句柄模型） | start/stop 唯一入口，外部只拿句柄、看不到 slot；**先不接线** | 纯 JVM 契约测试（句柄携带 instanceId/slot，外部 API 不暴露 slot） |
+| **P1-3** | `InstanceRuntime` 补齐后续功能需要的字段（`attachedAtMs` 已有；评估是否要 `lastActiveMs`） | 数据类 | 单测 |
+
+**契约先行的三条约定**（避免"死代码"被误用）：
+
+| # | 约定 |
 | --- | --- |
-| **M3 必须先做完 2→5** | 它改的是同一份状态；中途插别的重构会让"影子双写"的对照基线失效 |
-| **S-2 必须在 M3-4 之后** | M3 正在改 `launchApp`/`stopApp`/`slotStatus`，同时拆会互相踩 |
-| **S-1 / D-1′ 可与 M3 并行** | 分别落在 `core:binder` 与 `diag`，与 M3 的改动区不重叠 |
-| **stub 命名（6）不依赖 M3** | 但涉及 `app` 模块与 KSP，建议在 M3-4 之后做，避免同时改 `StubRegistry` 的取名路径 |
+| 1 | 未接线的类在 KDoc 首行写 **`// 未接线（P1 契约层，Phase 3 接入）`**，并在镜像文档「偏差登记」登记 |
+| 2 | 必须有**纯 JVM 测试**固定语义（不能测的要写明原因） |
+| 3 | **不得**在生产路径被引用（`grep` 可验证）；接线在 P3 集中做 |
+
+#### P2 分割（**结构就位，行为不变**）
+
+| 序 | 批次 | 内容 | 判据 |
+| --- | --- | --- | --- |
+| **P2-1（原 M3-3c）** | 胶水收口 | `shadowAttach/Detach` / `currentLeases` / `slotRecords` + 5 个 detach 点**搬进 `SlotStateFacade`**；`VirtualEngine` 只调它 | `VirtualEngine` **≤2 950 行**；门面 `grep shadowDetach` = 0；golden 12/12 |
+| **P2-2（原 S-1）** | 拆代理族 | `SystemServiceProxyManager` 3 532 行 → 5 文件（Notification/Device/Ui/System/门面）；顺带收 `invokeOriginal` ×13 | 每文件 ≤800 行；`proxyDefaultFor` 单测；`module-deps` 无环 |
+| **P2-3（原 S-2）** | 拆 `VirtualEngine` | 4 块：`LaunchOrchestrator` / `StopOrchestrator` / `InstalledAppsRepository` / `SlotStateService` | 门面公开 **≤15**；golden 12/12；`VirtualEngine` ≤800 行 |
+| P2-4 | 4 个无归属大文件判定（S-3） | `VirtualResourceManager` / `VirtualWindowManager` / `VirtualConfigurationManager` / `StateProbe` | 能拆则拆；不拆写"为什么内聚" |
+
+#### P3 功能引入（**在 P2 的结构上做**）
+
+| 序 | 批次 | 内容 | 判据 |
+| --- | --- | --- | --- |
+| **P3-1（原 M3-4）** | 写切换 | `launchApp`/`stopApp`/`closeSlot`/`uninstallApp` **只写 registry**；旧状态停写 | `slot-mismatch` 消失；golden 12/12；**体积首次下降** |
+| **P3-2（原 M3-5）** | `claimStub` 原子领取 | `candidatesFor` + `markInUse` 合一 | 并发单测 + `LAUNCH_NEW ×3` 不折叠 |
+| P3-3 | 接线 P1 契约 | `ProcessLauncher` 接入启动/停止路径 | `TASKS`/`X1/X2/X3` 不变 |
+
+#### P4 集中替换（**删旧功能**）
+
+| 序 | 批次 | 内容 | 判据 |
+| --- | --- | --- | --- |
+| **P4-1** | 删旧状态 | `slots[]` / `runningApps` / `VirtualApp.processSlot` 运行时用途 | `grep` 归零（或仅剩安装期写入）；`module-deps` 体积下降 |
+| P4-2 | 删旧路径 | `launchApp` 里的旧租约写、`slotLeases` 与 registry 双写 | 读切换全部完成；`slot-source` 打点只剩 registry |
+| P4-3 | stub 命名 KSP | 注解 + 生成 catalog + 构建期校验 manifest | 改名字/数量/删组件**构建失败** |
+
+#### 其他（与主线并行，不阻塞）
+
+| 项 | 内容 | 说明 |
+| --- | --- | --- |
+| CmdReceiver C-1..C-5 | 接口 + 注册表 + 逐批迁移，最终 ≤80 行 | 落在 `app/`，与 P1/P2 无冲突 |
+| D-1′ ✅ | `StateProbe.fieldOf` 归位（已完成 `46cb88a`） | — |
+| 阶段三 | `native-hook.cpp` / `ActivityThreadHook` / 纯膨胀 | 不在近期 |
 
 ### 1.1 阶段一：注入收敛 + 启动链拆分（**✅ 已完成，已归档**）
 
