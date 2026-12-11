@@ -345,3 +345,17 @@ M3-4 之后   S-2（拆 VirtualEngine）、S-1（拆 SystemServiceProxyManager�
 1. 所有代码改动走 `../输出/变更/` 流程（落盘计划 → 等确认 → 改 → 追加实际 diff）
 2. **一次只 dispatch 一个编译 CI，明确指定容器或探针**（见 `../../AGENTS.md`）
 3. 计划里引用"已验证"的结论时，必须指向 `../输出/记录/` 里的实测证据，不能只引计划本身
+4. **文档 / 计划 / 设计提交不触发 CI**：四个 workflow 的 `on:` 都只有 `workflow_dispatch`，
+   **不要为纯文档提交去 dispatch 编译**；需要验证时才显式 dispatch 一次。
+5. **改 `.github/workflows/*.yml` 必须本地 YAML 校验后再 push**：
+
+   ```powershell
+   python -c "import yaml;yaml.safe_load(open('.github/workflows/module-test.yml',encoding='utf-8'))"
+   ```
+
+   **为什么加这条（2026-12-10 踩过，5 次）**：给 `module-test.yml` 加 step 时，step 名写成
+   `- name: Duplicate function bodies (jscpd blind spot: short copies)` —— 未加引号的标量里出现
+   `: ` ⇒ YAML 解析成嵌套映射 ⇒ **整份 workflow 无效**。GitHub 对无效 workflow 的处理是：
+   **每次 push 都记录一个 `event=push`、无 job、conclusion=failure 的 run**（名字显示为文件路径），
+   看起来像"文档提交也触发了 CI"，实际是**每次 push 都在校验这份坏文件**。
+   修复：step 名加引号或去掉冒号；修好后 push 不再产生 push run。

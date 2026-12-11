@@ -336,7 +336,7 @@ jobs:
       # 2026-12-10 实测：SystemServiceProxyManager 里 13 份 `invokeOriginal` 一字不差，
       # jscpd strict/weak 全是 0 命中（实现体只有 2 行，达不到 min-tokens 30）。
       # 纯 node 零依赖 ⇒ 不需要新增缓存。
-      - name: Duplicate function bodies (jscpd blind spot: short copies)
+      - name: "Duplicate function bodies (jscpd blind spot — short copies)"
         working-directory: sensor
         continue-on-error: true
         run: node tools/metrics/dup-funcs.mjs --repo ../container 2>&1 | tee -a /tmp/fast-checks/all.txt || true
