@@ -56,6 +56,7 @@
 | 序 | 批次 | 内容 | 判据 |
 | --- | --- | --- | --- |
 | **P4-1** | 删旧状态 | `slots[]` / `runningApps` / `VirtualApp.processSlot` 运行时用途 | `grep` 归零（或仅剩安装期写入）；`module-deps` 体积下降 |
+| **P4-1 进度（2026-12-11）** | 🟡 **部分完成** | ✅ `runningApps` 已删（`150774c`）；✅ 槽位读切 registry（`b884aef`，`slotOf`）；✅ 槽位分配切 registry（`5d5a3fd`，`allocateSlot` 2 处）；`processManager` 标记为 **pid 映射专用**（`@deprecated`）；⏳ `releaseSlot` 保留（它同时清 pid 映射，职责不同） | — |
 | P4-2 | 删旧路径 | `launchApp` 里的旧租约写、`slotLeases` 与 registry 双写 | 读切换全部完成；`slot-source` 打点只剩 registry |
 | P4-3 | stub 命名 KSP | 注解 + 生成 catalog + 构建期校验 manifest | 改名字/数量/删组件**构建失败** |
 
