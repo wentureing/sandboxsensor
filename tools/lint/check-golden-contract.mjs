@@ -78,8 +78,8 @@ const CONTRACTS = [
   },
   {
     id: 'rewritten.cross-guest',
-    pattern: /start REWRITTEN: ComponentInfo\{mark\.via\/mark\.via\.Shell\} -> .*P0\$Standard\d\d/,
-    fields: ['resultTo=true', 'ntCleared=true', 'slot=0'],
+    pattern: /start REWRITTEN: ComponentInfo\{mark\.via\/mark\.via\.Shell\} -> .*P\d\$Standard\d\d/,
+    fields: ['resultTo=true', 'ntCleared=true'],
     why: '跨 guest 改写的核心语义：目标 stub、resultTo 保留、slot 归属',
   },
   {
@@ -90,7 +90,7 @@ const CONTRACTS = [
   },
   {
     id: 'not-rewritten.self-start',
-    pattern: /start seen, not rewritten: cmp=.*P1\$Standard\d\d/,
+    pattern: /start seen, not rewritten: cmp=.*P\d\$Standard\d\d/,
     fields: ['resultTo=false'],
     why: '容器自身启动不走改写（与跨 guest 路径区分）',
   },

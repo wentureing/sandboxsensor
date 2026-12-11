@@ -1,0 +1,159 @@
+# 真机 golden（自动采集，勿手改）
+# 场景：RECONCILE -> LAUNCH -> LAUNCH_NEW -> ProbeX1Activity -> RECONCILE
+# 归一化：taskId/pid/instanceId 时间戳/seq/ts/token/flags 已替换为占位符
+
+[step0] S tasks TASKS slots=1
+[step0] S tasks SLOT slot=0 state=RUNNING instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe pid=<P> tasks=1 note=no-task
+[step0] S tasks TASK slot=0 instance=com.sandbox.probe_<TS> taskId=<N> numActivities=0 top=com.nextvm.app.stub.P0$Standard00
+[step0] S tasks INSTANCE instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe slots=[0] states=[RUNNING] tasks=1
+[step1] S tasks TASKS slots=2
+[step1] S tasks SLOT slot=0 state=RUNNING instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe pid=<P> tasks=1 note=no-task
+[step1] S tasks TASK slot=0 instance=com.sandbox.probe_<TS> taskId=<N> numActivities=0 top=com.nextvm.app.stub.P0$Standard00
+[step1] S tasks SLOT slot=1 state=RUNNING instance=mark.via_<TS> pkg=mark.via pid=<P> tasks=1 note=-
+[step1] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask00
+[step1] S tasks INSTANCE instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe slots=[0] states=[RUNNING] tasks=1
+[step1] S tasks INSTANCE instance=mark.via_<TS> pkg=mark.via slots=[1] states=[RUNNING] tasks=1
+[step2] S tasks TASKS slots=2
+[step2] S tasks SLOT slot=0 state=RUNNING instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe pid=<P> tasks=1 note=no-task
+[step2] S tasks TASK slot=0 instance=com.sandbox.probe_<TS> taskId=<N> numActivities=0 top=com.nextvm.app.stub.P0$Standard00
+[step2] S tasks SLOT slot=1 state=RUNNING instance=mark.via_<TS> pkg=mark.via pid=<P> tasks=2 note=-
+[step2] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask00
+[step2] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask01
+[step2] S tasks INSTANCE instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe slots=[0] states=[RUNNING] tasks=1
+[step2] S tasks INSTANCE instance=mark.via_<TS> pkg=mark.via slots=[1] states=[RUNNING] tasks=2
+[step3] [com.nextvm.app] [VirtualEngine] hook state-attach src=launch instance=com.sandbox.probe_<TS> slot=0 stub=com.nextvm.app.stub.P0$Standard00 claimed=com.nextvm.app.stub.P0$Standard00
+[step3] [com.nextvm.app] [VirtEnvHook] Storage manager check hook applied
+[step3] [com.nextvm.app] [BinderWrap] [activity_task] start seen, not rewritten: cmp=ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P0$Standard00} proxyPresent=true apps=[com.sandbox.probe,mark.via,com.sandbox.probe.p2] flags=0x<F> newTask=true singleTop=false clearTop=false resultTo=false requestCode=-1 slot=0 instance=com.sandbox.probe_<TS>
+[step3] [com.nextvm.app] [BinderWrap] [activity_task] start RESULT code=0 not-rewritten cmp=ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P0$Standard00}
+[step3] [p0] [NativeHook] Initializing native hook bridge...
+[step3] [p0] [NativeHook] File class hook points prepared
+[step3] [p0] [NativeHook] Runtime.exec hook points prepared
+[step3] [p0] [NativeHook] System properties hook points prepared
+[step3] [p0] [NativeHook] Native hook bridge initialized (java=true, native=true)
+[step3] [p0] [VirtualEngine] hook bind-begin proxy=true
+[step3] [p0] [VirtualEngine] hook bind stubAllocator=true
+[step3] [p0] [VirtualEngine] hook bind onGuestStarted=true
+[step3] [p0] [VirtualEngine] Native hook bridge initialized
+[step3] [p0] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step3] [p0] [VirtualEngine] hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step3] [p0] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step3] [com.sandbox.probe] [Dbg/native] hook stats: libs=830 patched=823 applied=2 slots=17 skipped_self=2 skipped_system=5 skipped_self_host=0 skipped_graphics=14 skipped_syslib=809 late_passes=1 late_libs=2 spoof=0 maps_lines=0 maps_hidden=0 patch_merged=0 sync_patch=0 sync_slow=0 sync_locked=0 sync_nf=0 sync_nf_dex=0 rules=22 diag_no_xlat=0 patch_req=0 patch_pass=0
+[step3] [com.sandbox.probe] [BinderWrap] [activity_task] start REWRITTEN: ComponentInfo{mark.via/mark.via.Shell} -> ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P1$Standard00} callingPkg=com.nextvm.app origFlags=0x10000000 resultTo=true ntCleared=true instance=mark.via_<TS> slot=1
+[step3] [com.sandbox.probe] [BinderWrap] [activity_task] start RESULT code=0 rewritten->ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P1$Standard00}
+[step3] [com.sandbox.probe] [BinderWrap] [activity_task] hook guest-start-result result=0 proxy=true cb=true stub=com.nextvm.app.stub.P1$Standard00
+[step3] [com.sandbox.probe] [VirtualEngine] hook guest-started stub=com.nextvm.app.stub.P1$Standard00
+[step3] S hook state-attach src=launch instance=com.sandbox.probe_<TS> slot=0 stub=com.nextvm.app.stub.P0$Standard00 claimed=com.nextvm.app.stub.P0$Standard00
+[step3] S hook bind-begin proxy=true
+[step3] S hook bind stubAllocator=true
+[step3] S hook bind onGuestStarted=true
+[step3] S hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step3] S hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step3] S hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step3] S tasks TASKS slots=2
+[step3] S tasks SLOT slot=0 state=RUNNING instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe pid=<P> tasks=0 note=no-task
+[step3] S tasks SLOT slot=1 state=RUNNING instance=mark.via_<TS> pkg=mark.via pid=<P> tasks=3 note=shared: task built by com.sandbox.probe_<TS>, top is mark.via_<TS>
+[step3] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask00
+[step3] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask01
+[step3] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$Standard00
+[step3] S tasks INSTANCE instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe slots=[0] states=[RUNNING] tasks=0
+[step3] S tasks INSTANCE instance=mark.via_<TS> pkg=mark.via slots=[1] states=[RUNNING] tasks=3
+[step4] S slot manual-reconcile reclaimed=0
+[step5] [com.nextvm.app] [VirtualEngine] hook state-attach src=launch instance=com.sandbox.probe_<TS> slot=0 stub=com.nextvm.app.stub.P0$Standard00 claimed=com.nextvm.app.stub.P0$Standard00
+[step5] [com.nextvm.app] [VirtEnvHook] Storage manager check hook applied
+[step5] [com.nextvm.app] [BinderWrap] [activity_task] start seen, not rewritten: cmp=ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P0$Standard00} proxyPresent=true apps=[com.sandbox.probe,mark.via,com.sandbox.probe.p2] flags=0x<F> newTask=true singleTop=false clearTop=false resultTo=false requestCode=-1 slot=0 instance=com.sandbox.probe_<TS>
+[step5] [com.nextvm.app] [BinderWrap] [activity_task] start RESULT code=0 not-rewritten cmp=ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P0$Standard00}
+[step5] [p0] [NativeHook] Initializing native hook bridge...
+[step5] [p0] [NativeHook] File class hook points prepared
+[step5] [p0] [NativeHook] Runtime.exec hook points prepared
+[step5] [p0] [NativeHook] System properties hook points prepared
+[step5] [p0] [NativeHook] Native hook bridge initialized (java=true, native=true)
+[step5] [p0] [VirtualEngine] hook bind-begin proxy=true
+[step5] [p0] [VirtualEngine] hook bind stubAllocator=true
+[step5] [p0] [VirtualEngine] hook bind onGuestStarted=true
+[step5] [p0] [VirtualEngine] Native hook bridge initialized
+[step5] [p0] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step5] [p0] [VirtualEngine] hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step5] [p0] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step5] [com.sandbox.probe] [Dbg/native] hook stats: libs=830 patched=823 applied=2 slots=17 skipped_self=2 skipped_system=5 skipped_self_host=0 skipped_graphics=14 skipped_syslib=809 late_passes=1 late_libs=2 spoof=0 maps_lines=0 maps_hidden=0 patch_merged=0 sync_patch=0 sync_slow=0 sync_locked=0 sync_nf=0 sync_nf_dex=0 rules=22 diag_no_xlat=0 patch_req=0 patch_pass=0
+[step5] [com.sandbox.probe] [BinderWrap] [activity_task] start REWRITTEN: null -> ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P1$Standard00} callingPkg=com.nextvm.app origFlags=0x10000000 resultTo=true ntCleared=true instance=mark.via_<TS> slot=1
+[step5] [com.sandbox.probe] [BinderWrap] [activity_task] start RESULT code=0 rewritten->ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P1$Standard00}
+[step5] [com.sandbox.probe] [BinderWrap] [activity_task] hook guest-start-result result=0 proxy=true cb=true stub=com.nextvm.app.stub.P1$Standard00
+[step5] [com.sandbox.probe] [VirtualEngine] hook guest-started stub=com.nextvm.app.stub.P1$Standard00
+[step5] S hook state-attach src=launch instance=com.sandbox.probe_<TS> slot=0 stub=com.nextvm.app.stub.P0$Standard00 claimed=com.nextvm.app.stub.P0$Standard00
+[step5] S hook bind-begin proxy=true
+[step5] S hook bind stubAllocator=true
+[step5] S hook bind onGuestStarted=true
+[step5] S hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step5] S hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step5] S hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step5] S tasks TASKS slots=2
+[step5] S tasks SLOT slot=0 state=RUNNING instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe pid=<P> tasks=0 note=no-task
+[step5] S tasks SLOT slot=1 state=RUNNING instance=mark.via_<TS> pkg=mark.via pid=<P> tasks=3 note=shared: task built by com.sandbox.probe_<TS>, top is mark.via_<TS>
+[step5] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask00
+[step5] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask01
+[step5] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$Standard00
+[step5] S tasks INSTANCE instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe slots=[0] states=[RUNNING] tasks=0
+[step5] S tasks INSTANCE instance=mark.via_<TS> pkg=mark.via slots=[1] states=[RUNNING] tasks=3
+[step6] [com.nextvm.app] [VirtualEngine] hook state-attach src=launch instance=com.sandbox.probe_<TS> slot=0 stub=com.nextvm.app.stub.P0$Standard00 claimed=com.nextvm.app.stub.P0$Standard00
+[step6] [com.nextvm.app] [VirtEnvHook] Storage manager check hook applied
+[step6] [com.nextvm.app] [BinderWrap] [activity_task] start RESULT code=0 not-rewritten cmp=ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P0$Standard00}
+[step6] [p0] [NativeHook] Initializing native hook bridge...
+[step6] [p0] [NativeHook] File class hook points prepared
+[step6] [p0] [NativeHook] Runtime.exec hook points prepared
+[step6] [p0] [NativeHook] System properties hook points prepared
+[step6] [p0] [NativeHook] Native hook bridge initialized (java=true, native=true)
+[step6] [p0] [VirtualEngine] hook bind-begin proxy=true
+[step6] [p0] [VirtualEngine] hook bind stubAllocator=true
+[step6] [p0] [VirtualEngine] hook bind onGuestStarted=true
+[step6] [p0] [VirtualEngine] Native hook bridge initialized
+[step6] [p0] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step6] [p0] [VirtualEngine] hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step6] [p0] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step6] [com.sandbox.probe] [Dbg/native] hook stats: libs=830 patched=823 applied=2 slots=17 skipped_self=2 skipped_system=5 skipped_self_host=0 skipped_graphics=14 skipped_syslib=809 late_passes=1 late_libs=2 spoof=0 maps_lines=0 maps_hidden=0 patch_merged=0 sync_patch=0 sync_slow=0 sync_locked=0 sync_nf=0 sync_nf_dex=0 rules=22 diag_no_xlat=0 patch_req=0 patch_pass=0
+[step6] [com.sandbox.probe] [BinderWrap] [activity_task] start REWRITTEN: ComponentInfo{com.sandbox.probe.p2/com.sandbox.probe.ProbeX3ResultActivity} -> ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P2$Standard00} callingPkg=com.nextvm.app origFlags=0x10000000 resultTo=true ntCleared=true instance=com.sandbox.probe.p2_<TS> slot=2
+[step6] [com.sandbox.probe] [BinderWrap] [activity_task] start RESULT code=0 rewritten->ComponentInfo{com.nextvm.app/com.nextvm.app.stub.P2$Standard00}
+[step6] [com.sandbox.probe] [BinderWrap] [activity_task] hook guest-start-result result=0 proxy=true cb=true stub=com.nextvm.app.stub.P2$Standard00
+[step6] [com.sandbox.probe] [VirtualEngine] hook guest-started stub=com.nextvm.app.stub.P2$Standard00
+[step6] [p2] [NativeHook] Initializing native hook bridge...
+[step6] [p2] [NativeHook] File class hook points prepared
+[step6] [p2] [NativeHook] Runtime.exec hook points prepared
+[step6] [p2] [NativeHook] System properties hook points prepared
+[step6] [p2] [NativeHook] Native hook bridge initialized (java=true, native=true)
+[step6] [p2] [VirtualEngine] hook bind-begin proxy=true
+[step6] [p2] [VirtualEngine] hook bind stubAllocator=true
+[step6] [p2] [VirtualEngine] hook bind onGuestStarted=true
+[step6] [p2] [VirtualEngine] Native hook bridge initialized
+[step6] [p2] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step6] [p2] [VirtualEngine] hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step6] [p2] [VirtualEngine] hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step6] [com.sandbox.probe.p2] [Dbg/native] hook stats: libs=830 patched=823 applied=2 slots=17 skipped_self=2 skipped_system=5 skipped_self_host=0 skipped_graphics=14 skipped_syslib=809 late_passes=1 late_libs=2 spoof=0 maps_lines=0 maps_hidden=0 patch_merged=0 sync_patch=0 sync_slow=0 sync_locked=0 sync_nf=0 sync_nf_dex=0 rules=22 diag_no_xlat=0 patch_req=0 patch_pass=0
+[step6] com.sandbox.probe.p2_<TS>: X3b received caller=com.nextvm.app seq=<S> token=X3-<S>
+[step6] com.sandbox.probe_<TS>: X3a launch req=4660 target=com.sandbox.probe.p2/com.sandbox.probe.ProbeX3ResultActivity token=X3-<S>
+[step6] S hook state-attach src=launch instance=com.sandbox.probe_<TS> slot=0 stub=com.nextvm.app.stub.P0$Standard00 claimed=com.nextvm.app.stub.P0$Standard00
+[step6] S hook bind-begin proxy=true
+[step6] S hook bind stubAllocator=true
+[step6] S hook bind onGuestStarted=true
+[step6] S hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step6] S hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step6] S hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step6] S hook bind-begin proxy=true
+[step6] S hook bind stubAllocator=true
+[step6] S hook bind onGuestStarted=true
+[step6] S hook state-attach src=allocate instance=com.sandbox.probe_<TS> slot=0 stub=- claimed=-
+[step6] S hook state-attach src=allocate instance=mark.via_<TS> slot=1 stub=- claimed=-
+[step6] S hook state-attach src=allocate instance=com.sandbox.probe.p2_<TS> slot=2 stub=- claimed=-
+[step6] S tasks TASKS slots=3
+[step6] S tasks SLOT slot=0 state=RUNNING instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe pid=<P> tasks=1 note=-
+[step6] S tasks TASK slot=0 instance=com.sandbox.probe_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P0$Standard00
+[step6] S tasks SLOT slot=1 state=RUNNING instance=mark.via_<TS> pkg=mark.via pid=<P> tasks=2 note=-
+[step6] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask00
+[step6] S tasks TASK slot=1 instance=mark.via_<TS> taskId=<N> numActivities=1 top=com.nextvm.app.stub.P1$SingleTask01
+[step6] S tasks SLOT slot=2 state=ORPHAN instance=- pkg=- pid=<P> tasks=0 note=orphan: process without lease
+[step6] S tasks INSTANCE instance=com.sandbox.probe_<TS> pkg=com.sandbox.probe slots=[0] states=[RUNNING] tasks=1
+[step6] S tasks INSTANCE instance=mark.via_<TS> pkg=mark.via slots=[1] states=[RUNNING] tasks=2
+[step7] S slot stop-begin instance=com.sandbox.probe_<TS> runningAppsSlot=0 pmSlot=-1 effectiveSlot=0 stubRegistryInit=true
+[step7] S slot closed task=2774 stub=com.nextvm.app.stub.P0$Standard00
+[step7] S slot released stub=com.nextvm.app.stub.P0$Standard00 leaseSlot=- instance=-
+[step7] S slot close-windows-of-instance instance=com.sandbox.probe_<TS> found=1 closed=1
+[step7] S slot stop cleanup-instance instance=com.sandbox.probe_<TS> closedTasks=1
+[step7] S slot released stubs slot=0 killed=1/1
