@@ -196,7 +196,7 @@
 | 批 | 目标 | 判据 | 前置 |
 | --- | --- | --- | --- |
 | **S-1** | `SystemServiceProxyManager` 按代理族拆 5 个文件（Notification / Device / Ui / System / 门面） | 每文件 ≤800 行；每个族可对 `proxyDefaultFor` 纯 JVM 单测 | 无（属 `core:binder`，与 M3 不冲突） |
-| **S-2** | `VirtualEngine` 拆 `LaunchOrchestrator` / `StopOrchestrator` / `InstalledAppsRepository` / 诊断 | 公开函数 ≤20；每块有 Test | **M3-4 之后**（M3 正在改它，同时拆会互相踩） |
+| **S-2** | `VirtualEngine` 拆 `LaunchOrchestrator` / `StopOrchestrator` / `InstalledAppsRepository` / `SlotStateService` | 公开函数 ≤15；每块有 Test；golden 12/12 | **M3-4 之后**（M3 正在改它，同时拆会互相踩）。**设计见 `../设计/设计-引擎门面扇出与拆分边界.md`** |
 | **S-3** | 判定 `VirtualResourceManager` / `VirtualWindowManager` / `VirtualConfigurationManager` / `StateProbe` 的职责 | 能拆则拆；不拆的必须写"为什么内聚"（镜像文档「职责」节） | 无 |
 
 #### 1.11.2 缺口二：可测试性 —— 只有 M3-1 沾了一点边
@@ -274,6 +274,11 @@ M3-4 之后   S-2（拆 VirtualEngine）、S-1（拆 SystemServiceProxyManager�
 
 **⇒ 建议下一轮先做 D-1′**：只有 11 行、零行为变化、消灭"违反自家唯一实现约定"这一处；
 其余重复按 §1.11.3 的分类**保留或并入 S-1**，不为数字好看去合并。
+
+**另有一项不在本节能覆盖、但已单独设计**：**stub 命名三方一致（类 / manifest / 名字表）** —
+本应"从编译器解决"，方案见 `../设计/设计-stub组件命名编译期一致性.md`
+（KSP 注解槽对象 → 生成 `StubCatalog` → 构建期校验 manifest；改名字/数量/删组件都会构建失败）。
+它不属于"重复消除"，但它和 S-1（拆代理族）一样是"结构性收敛"，排在 M3 之后、S-1 之前或并行。
 
 #### 1.11.5 判断重复可否消除的四问（新增，防止下次再误判）
 
