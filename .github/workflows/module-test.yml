@@ -358,6 +358,13 @@ jobs:
         continue-on-error: true
         run: node tools/metrics/change-coupling.mjs --repo ../container --top 15 --min 3 --min-commits 3 --since 20 --merge-commits 2 2>&1 | tee -a /tmp/fast-checks/all.txt || true
 
+      # 封装度 / Tell-Don't-Ask：类是「拥有行为的对象」还是「被外部指挥的工具箱」。
+      # 判据：pub/priv 比例、getter 占比（外部在 ask）、纯转发函数（类不拥有行为）、平均扇入。
+      - name: Encapsulation (public surface vs owned behavior)
+        working-directory: sensor
+        continue-on-error: true
+        run: node tools/metrics/encapsulation.mjs --repo ../container --top 15 --min-lines 150 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+
       - name: Upload fast-checks report
         if: always()
         # 「测试 <30s 的部分」统一打包：lizard / jscpd / 同名函数 / cppcheck / hook-tables
