@@ -3,114 +3,155 @@
 //
 // 为什么需要它：jscpd 看"代码长得像"，dup-funcs 看"函数体相同"，
 // 但都看不到"职责耦合" —— 两个文件每次提交都一起动，说明它们之间有一条
-// 隐性依赖（或一段胶水被反复同时修改）。本项目已出现：`VirtualEngine.kt`
-// 与 `process/*.kt` 在 M3-2/M3-3 里 3 次同批修改。
+// 隐性依赖（或一段胶水被反复同时修改）。
 //
-// 判据：pair 的共现率 = co_commits / min(commits_A, commits_B)。
-// 只看 git，不读代码 ⇒ 语言无关、零依赖、秒级。
+// 方法（对齐成熟工具链，2026-12-11 重写）：
+//   - 时间窗口：只统计最近 N 天（code-maat 的 --temporal-period / CodeScene 的时间窗）
+//   - 关联规则三指标（Agrawal & Srikant 1994）：
+//       support    = co / totalCommits
+//       confidence = co / commits_A（A→B 有方向）
+//       lift       = (co/total) / ((ca/total)·(cb/total)) = co·total/(ca·cb)
+//     **lift 用来剔除"两个都高频 ⇒ 碰巧一起改"的假信号**（hub 文件）
+//   - max changeset：单次提交改 >N 个 .kt 视为大重构，不计入（CodeScene 同款）
+//   - min commits：文件提交数下限，过滤低频噪声
 //
-// 用法：node tools/metrics/change-coupling.mjs --repo _ref/ShitJumpingVM [--top 15] [--min 3]
-// 退出码：默认 0（report only）；--strict 时共现率 > 0.7 的 pair 视为失败。
+// 用法：
+//   node tools/metrics/change-coupling.mjs --repo _ref/ShitJumpingVM [--since 90] [--min-commits 5]
+//        [--min 3] [--max-changeset 30] [--top 20] [--log-file git.log]
+// 退出码：默认 0（report only）；--strict 时有 lift≥2 且 conf≥50% 的 pair 则 1。
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const argv = process.argv.slice(2);
-const repoArg = argv.indexOf('--repo');
-const repo = repoArg >= 0 ? argv[repoArg + 1] : '_ref/ShitJumpingVM';
-const topArg = argv.indexOf('--top');
-const top = topArg >= 0 ? parseInt(argv[topArg + 1], 10) : 15;
-const minArg = argv.indexOf('--min');
-const minCo = minArg >= 0 ? parseInt(argv[minArg + 1], 10) : 3;
-const limitArg = argv.indexOf('--commits');
-const commitLimit = limitArg >= 0 ? parseInt(argv[limitArg + 1], 10) : 400;
-const logFileArg = argv.indexOf('--log-file');
-const logFile = logFileArg >= 0 ? argv[logFileArg + 1] : null;
-/** 默认排除 `src/test`：代码与其测试永远一起改，共现率 100% 是噪声。 */
+const arg = (name, def) => {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : def;
+};
+const num = (name, def) => {
+  const v = arg(name, null);
+  return v === null ? def : parseInt(v, 10);
+};
+
+const repo = arg('--repo', '_ref/ShitJumpingVM');
+const sinceDays = num('--since', 90);
+const minCommits = num('--min-commits', 3);
+const minCo = num('--min', 3);
+const maxChangeset = num('--max-changeset', 30);
+const top = num('--top', 20);
+const commitLimit = num('--commits', 1000);
+const logFile = arg('--log-file', null);
 const includeTests = argv.includes('--include-tests');
 const strict = argv.includes('--strict');
 
+// ---- 取 git log（带 ISO 日期；受限环境没有子进程管道，用 --log-file） ----
 let log;
 if (logFile) {
-  // 受限沙箱里 Node 子进程管道会 EPERM：由调用方先 `git log … > file`，这里只读文件。
   log = fs.readFileSync(logFile, 'utf8');
 } else {
   try {
     log = execFileSync(
       'git',
-      ['-C', repo, 'log', `--format=@@%H`, '--name-only', `-n`, String(commitLimit), '--', 'core', 'app', 'feature'],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      ['-C', repo, 'log', '--format=@@%H|%aI', '--name-only', '-n', String(commitLimit), '--', 'core', 'app', 'feature'],
+      { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 },
     );
   } catch (e) {
     console.error(`git log 失败: ${e.message}`);
-    console.error('受限环境可用：git -C <repo> log --format=@@%H --name-only -n 400 -- core app feature > log.txt');
-    console.error('然后：node tools/metrics/change-coupling.mjs --log-file log.txt');
+    console.error('受限环境：git -C <repo> log --format=@@%H|%aI --name-only -n 1000 -- core app feature > git.log');
+    console.error('然后：node tools/metrics/change-coupling.mjs --log-file git.log');
     process.exit(2);
   }
 }
 
-/** 解析成 [{sha, files:[...]}]，只保留 .kt。 */
+// ---- 解析 ----
 const commits = [];
 let cur = null;
 for (const raw of log.split('\n')) {
   const line = raw.trim();
   if (!line) continue;
   if (line.startsWith('@@')) {
-    cur = { sha: line.slice(2, 9), files: [] };
+    const [sha, date] = line.slice(2).split('|');
+    cur = { sha, date: date ? new Date(date) : null, files: [] };
     commits.push(cur);
   } else if (cur && line.endsWith('.kt')) {
-    // 默认排除测试：`X.kt` 与 `XTest.kt` 永远一起改（共现率 100%），是噪声
     if (!includeTests && line.includes('/src/test/')) continue;
     cur.files.push(line);
   }
 }
 
-const fileCommits = new Map();
-const pairCount = new Map();
-for (const c of commits) {
-  const files = [...new Set(c.files)].sort();
-  for (const f of files) fileCommits.set(f, (fileCommits.get(f) || 0) + 1);
-  for (let i = 0; i < files.length; i++) {
-    for (let j = i + 1; j < files.length; j++) {
-      const key = `${files[i]}\u0000${files[j]}`;
-      pairCount.set(key, (pairCount.get(key) || 0) + 1);
+const cutoff = new Date(Date.now() - sinceDays * 24 * 3600 * 1000);
+
+/** 统计一组提交：pair 共现 + 文件提交数。 */
+function analyze(list) {
+  const fileCommits = new Map();
+  const pairCount = new Map();
+  let used = 0;
+  for (const c of list) {
+    const files = [...new Set(c.files)].sort();
+    if (files.length === 0) continue;
+    // max changeset：大重构（整体移动/重命名）不计入
+    if (files.length > maxChangeset) continue;
+    used++;
+    for (const f of files) fileCommits.set(f, (fileCommits.get(f) || 0) + 1);
+    for (let i = 0; i < files.length; i++) {
+      for (let j = i + 1; j < files.length; j++) {
+        const key = `${files[i]}\u0000${files[j]}`;
+        pairCount.set(key, (pairCount.get(key) || 0) + 1);
+      }
     }
   }
+  return { fileCommits, pairCount, total: used };
 }
 
-const pairs = [];
-for (const [key, co] of pairCount) {
+const win = analyze(commits.filter((c) => c.date && c.date >= cutoff));
+const all = analyze(commits);
+
+// ---- 组装 pair（以窗口为主，全史作对照） ----
+const rows = [];
+for (const [key, co] of win.pairCount) {
   if (co < minCo) continue;
   const [a, b] = key.split('\u0000');
-  const ca = fileCommits.get(a) || 0;
-  const cb = fileCommits.get(b) || 0;
-  const ratio = co / Math.min(ca, cb);
-  pairs.push({ a, b, co, ca, cb, ratio });
+  const ca = win.fileCommits.get(a) || 0;
+  const cb = win.fileCommits.get(b) || 0;
+  if (ca < minCommits || cb < minCommits) continue;
+  const total = win.total || 1;
+  const lift = (co * total) / (ca * cb);
+  const confAB = co / ca;
+  const confBA = co / cb;
+  rows.push({
+    a, b, co, ca, cb, lift, confAB, confBA,
+    coAll: all.pairCount.get(key) || 0,
+    caAll: all.fileCommits.get(a) || 0,
+  });
 }
-pairs.sort((x, y) => y.co - x.co || y.ratio - x.ratio);
+rows.sort((x, y) => y.lift - x.lift || y.co - x.co);
 
+const hot = rows.filter((r) => r.lift >= 2 && Math.max(r.confAB, r.confBA) >= 0.5);
+
+// ---- 输出 ----
+const pct = (v) => `${(v * 100).toFixed(0).padStart(3)}%`;
 console.log(`仓库: ${repo}`);
-console.log(`提交样本: ${commits.length}（最近 ${commitLimit} 次，只算 .kt）`);
-console.log(`文件: ${fileCommits.size} 个；共现 ≥${minCo} 次的 pair: ${pairs.length} 组\n`);
+console.log(
+  `提交样本: ${commits.length}（最近 ${commitLimit} 次）；窗口 ${sinceDays} 天 = ${win.total} 次（已剔除 changeset>${maxChangeset} 的大重构）`,
+);
+console.log(`阈值: 共现≥${minCo} 且两文件各≥${minCommits} 次提交\n`);
 
-if (!pairs.length) {
-  console.log('没有满足阈值的变更耦合（正常）。');
+if (!rows.length) {
+  console.log('窗口内没有满足阈值的变更耦合（正常）。');
 } else {
-  console.log('共现  提交A 提交B  比率   文件对');
-  for (const p of pairs.slice(0, top)) {
-    const bar = p.ratio >= 0.7 ? ' ⚠' : '';
+  console.log('窗口/全史  A→B  B→A  lift  文件对');
+  for (const r of rows.slice(0, top)) {
+    const flag = r.lift >= 2 && Math.max(r.confAB, r.confBA) >= 0.5 ? ' ⚠' : '';
     console.log(
-      `${String(p.co).padStart(4)}  ${String(p.ca).padStart(4)} ${String(p.cb).padStart(4)}  ` +
-        `${(p.ratio * 100).toFixed(0).padStart(4)}%  ${p.a} ↔ ${p.b}${bar}`,
+      `${String(r.co).padStart(3)}/${String(r.coAll).padEnd(3)} ${pct(r.confAB)} ${pct(r.confBA)} ` +
+        `${r.lift.toFixed(1).padStart(4)}  ${r.a} ↔ ${r.b}${flag}`,
     );
   }
-  const high = pairs.filter((p) => p.ratio >= 0.7);
-  if (high.length) {
-    console.log(
-      `\n⚠ ${high.length} 组共现率 ≥70%：这些文件几乎总是一起改 ⇒ 职责可能耦合（或存在一段胶水被反复同改）。`,
-    );
+  console.log(`\n⚠ ${hot.length} 组 lift≥2 且 confidence≥50%（真耦合信号，报告不失败）`);
+  if (hot.length) {
     console.log('  处置：先判断是"同一职责的两半"（应合并/搬迁）还是"双向依赖"（应拆接口）。');
   }
+  console.log('\n读法：lift<1 = 比随机还低（只是都改得勤）；A→B 高 = 改 A 通常也要改 B。');
 }
 
-if (strict && pairs.some((p) => p.ratio >= 0.7)) process.exit(1);
+if (strict && hot.length) process.exit(1);
