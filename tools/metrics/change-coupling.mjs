@@ -6,7 +6,7 @@
 // 隐性依赖（或一段胶水被反复同时修改）。
 //
 // 方法（对齐成熟工具链，2026-12-11 重写）：
-//   - 时间窗口：只统计最近 N 天（code-maat 的 --temporal-period / CodeScene 的时间窗）
+//   - 时间窗口：只统计最近 N 天（默认 20；更早的历史是上游 fork 之前的，与本项目参与的重构无关）
 //   - 关联规则三指标（Agrawal & Srikant 1994）：
 //       support    = co / totalCommits
 //       confidence = co / commits_A（A→B 有方向）
@@ -34,7 +34,7 @@ const num = (name, def) => {
 };
 
 const repo = arg('--repo', '_ref/ShitJumpingVM');
-const sinceDays = num('--since', 90);
+const sinceDays = num('--since', 20);
 const minCommits = num('--min-commits', 3);
 const minCo = num('--min', 3);
 const maxChangeset = num('--max-changeset', 30);

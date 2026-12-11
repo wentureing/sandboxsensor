@@ -345,12 +345,12 @@ jobs:
 
       # 变更耦合（规则 24 配套）：哪些文件总是一起改 ⇒ 隐性职责耦合 / 胶水耦合。
       # 只读 git，零依赖；本地受限环境用 `--log-file`（Node 子进程管道会 EPERM）。
-      # 指标对齐成熟链路：时间窗口(90d) + support/confidence/**lift**（剔除"都改得勤"的假信号）
+      # 指标对齐成熟链路：时间窗口(20d，更早是上游 fork 前历史) + support/confidence/**lift**（剔除"都改得勤"的假信号）
       # + max-changeset(30) 排除大重构 + min-commits(3) 过滤低频噪声。
       - name: Change coupling (files that change together)
         working-directory: sensor
         continue-on-error: true
-        run: node tools/metrics/change-coupling.mjs --repo ../container --top 15 --min 3 --min-commits 3 --since 90 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+        run: node tools/metrics/change-coupling.mjs --repo ../container --top 15 --min 3 --min-commits 3 --since 20 2>&1 | tee -a /tmp/fast-checks/all.txt || true
 
       - name: Upload fast-checks report
         if: always()
