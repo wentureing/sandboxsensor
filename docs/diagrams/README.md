@@ -34,7 +34,39 @@ python tools/misc/collect-graph-data.py     # 输出 _ref/ShitJumpingVM/_graph.j
 
 依赖关系来自「A 的源码里出现 B 的类名」的次数（`\b` 词边界匹配）。**这个统计会把注释和字符串里的提及也算进去**，所以页面上的数字应理解为「耦合强度」而非「编译期依赖」。真正的模块级依赖以 `build.gradle.kts` 的 `project(...)` 为准（见 `docs/records/记录-工程体检.md`）。
 
-## 两张图各自说明什么
+## 三、自动生成的图（第三方工具，**只作对照，不作真相源**）
+
+| 文件 | 来源 | 特征 |
+| --- | --- | --- |
+| `架构-自动生成-gitdiagram-20261210.mmd` | [gitdiagram.com](https://gitdiagram.com/wentureing/shitjumpingvm) 自动生成（2026-12-10 存档） | 5 个分组 / 27 个节点 / 每条边带动词；节点可点回 GitHub 文件 |
+
+### 3.1 它**能**做什么
+
+| 能力 | 说明 |
+| --- | --- |
+| 主链路一眼可见 | `Host App UI → Virtualization Engine → Binder/Services → Sandbox/Hooks`，适合给新人做 30 秒概览 |
+| **交叉验证我们的依赖表** | 图里的边（如 `VirtualEngine → SandboxManager`、`BinderProxyManager → ActivityManagerProxy`、`SystemServiceProxy → VirtualApp`）与 `tools/metrics/module-deps.mjs` 的实测一致 |
+| 文件级可点击 | 每个节点链到真实文件，不会像手绘图那样"画了个不存在的类" |
+
+### 3.2 它**看不到**什么（**这就是为什么不能拿它当真相源**）
+
+| 缺失 | 我们的实际 | 后果 |
+| --- | --- | --- |
+| **`process/` 包整包** | `SlotLeaseRegistry` / `SlotReconciler` / `LaunchPlanner` / `VirtualProcessManager` / **`InstanceRuntime` / `ProcessRuntime`** | 阶段二的全部工作在图上是**空白** |
+| **`CmdReceiver`（外部控制通道）** | 27 个 action，INSTALL/LAUNCH/STOP/TASKS/RECONCILE… | 图上看不出"怎么从外部驱动容器" |
+| **native 层** | `native-hook.cpp` 8 496 行 + `core/*.cpp` 纯逻辑 + `cpp-core-test` | 图里只有一个 `NativeHookBridge` 节点，看不出 GOT patch / 路径翻译 / `/proc` 伪装在哪 |
+| **两条 `startActivity` 入口** | `ActivityManagerProxy`（主路径）与 **`ActivityBinderWrap`**（兜底） | 图上只有前者 ⇒ 会重演 `§17.11` 那种"以为只有一条路"的误判 |
+| **`PackageManagerProxy` / `ContentResolverProxy`** | 各 785 / 669 行 | 图里没有 |
+| **`VirtualCallerResolver`** | 身份/槽位判定入口 | 图里没有 |
+| **进程模型** | 主进程 + `:pN`（guest 改名） | 图是纯类图，没有进程边界 |
+
+### 3.3 三个"看起来对、其实会误导"的地方
+
+1. **分组名称掩盖分层**：`Interception and Services` 把 `core:binder`（L3）与 `core:services`（L2）放进同一框，看不出 `binder → services` 的方向；
+2. **`Sandbox and Hooks` 混了两层**：`SandboxManager`/`VirtualContext`（Java，L1）与 `NativeHookBridge`/`AntiDetectionEngine`（JNI + native）不是一层；
+3. **基于 `main` 分支生成**：`origin/main` 停在旧提交（`683c3c5`），**不含** `baseline-v150` 上的三维归属、`adoptOrphans`、`bindEngineHooks`、M3-1 —— 所以图上没有 `process/` 包不只是"聚合粒度"问题，也是**分支问题**。
+
+**⇒ 使用约定**：自动图用于「快速概览 + 交叉验证依赖」，**任何"架构结论"仍以 `docs/架构/` 的核实基准文档为准**；两者不一致时，先查分支与 commit。
 
 ### core-classes.dot
 
