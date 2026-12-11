@@ -19,7 +19,7 @@
 | ✅ | M3-1 | `InstanceRuntime` / `ProcessRuntime` / `Registry` + R1–R6 单测 | `core:virtualization/process` | `module-test` 绿（零接线） | — |
 | **1** | **M3-2 影子双写** 🟡 已实现（`46cb88a`，待 CI/真机） | 旧状态照写，同时写 registry；**读仍走旧状态** | `engine/VirtualEngine.kt`（5 处） | `TASKS`/`LIST` 逐字不变；registry 快照与旧状态一致 | 无 |
 | **2** | **D-1′** ✅ 已实现（`46cb88a`） | `StateProbe.fieldOf` → 用 `diag/Reflect.fieldOf`，删 11 行 | `core:virtualization` | `dup-funcs` 30→29 组（已实测） | 无 |
-| **3** | **M3-3 读切换** | `slotStatus`/`TASKS`/`adoptOrphans` 改读 registry | `VirtualEngine` + `SlotReconciler` | 输出逐字不变；X1/X2 不回归 | 1 |
+| **3** | **M3-3 读切换（含 3b：`pm=-` 孤儿补偿）** | `slotStatus`/`TASKS`/`adoptOrphans` 改读 registry；**`adoptOrphans` 的 instanceId 增加回退链**：`processManager` → `TaskSnapshot.instanceId`（`baseIntent` 的 `INSTANCE_ID`） | `VirtualEngine` + `SlotReconciler` | 输出逐字不变；X1/X2 不回归；**`pm=-` 的孤儿也能 `adopted orphan`（打点 `via=intent`）** | 1 |
 | **4** | **M3-4 写切换 + 删旧状态** | 只写 registry；**删** `slots[]` / `runningApps` / `processSlot` 运行时用途 | `VirtualEngine` + `VirtualProcessManager` | `slot-mismatch` 消失；重采 golden 12/12；**体积首次下降** | 3 |
 | **5** | **M3-5 `claimStub` 原子化** | `candidatesFor`+`markInUse` 合一 | `InstanceRuntimeRegistry` + `StubRegistry` | 并发单测 + `LAUNCH_NEW ×3` 不折叠 | 4 |
 | **6** | **stub 命名编译期一致性** | KSP 生成 `StubCatalog` + 构建期校验 manifest | `core:model` + `app` + 新 KSP processor | 改名字/数量/删组件**构建失败** | 设计已就绪 |
