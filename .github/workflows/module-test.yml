@@ -420,16 +420,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Cache Gradle home
-        uses: actions/cache@v4
+      - name: Restore Gradle home
+        id: gradle-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper/dists
           key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
+          # 修（2026-12-11）：原前缀写成 `libs-${CACHE_EPOCH}-`（= libs-v2-），
+          # 而 key 是 `libs-<hash>-v2` ⇒ 顺序反了，**任何旧缓存都匹配不到**，每次全量下载。
+          # 正确前缀 = `libs-`（任意 hash 都匹配）。
           restore-keys: |
-            gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ env.CACHE_EPOCH }}-
-            gradle-home-${{ env.GRADLE_VERSION }}-${{ env.CACHE_EPOCH }}
+            gradle-home-${{ env.GRADLE_VERSION }}-libs-
             gradle-home-${{ env.GRADLE_VERSION }}-
 
       - name: Compile :app (pulls in all :feature:*)
@@ -439,6 +442,18 @@ jobs:
           chmod +x gradlew
           echo "Compiling :app:compileDebugKotlin (all :feature:* are dependencies)"
           ./gradlew --no-daemon --stacktrace :app:compileDebugKotlin 2>&1 | tee -a /tmp/gradle-app.log
+
+      # 只在没有命中缓存时保存新条目（用旧缓存当基底、按需创建新缓存）⇒ 不会每次都新增一份。
+      - name: Save Gradle home (miss only)
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        # matrix 的多个 job 可能同时 save 同一个 key（already-exists），不影响结果
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Summarize failure
         if: failure()
@@ -544,8 +559,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Cache Gradle home
-        uses: actions/cache@v4
+      - name: Restore Gradle home
+        id: gradle-cache
+        uses: actions/cache/restore@v4
         with:
           # path 必须与 container-build / probe-build **完全一致**。
           # actions/cache 的 cache version = hash(path + 压缩方式)：
@@ -555,11 +571,11 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper/dists
-          # key 里必须用 ${{ runner.os }} 表达式（不能写 ${Runner.OS} 这种 shell 语法）。
           key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
+          # 修（2026-12-11）：前缀必须是 `libs-`（任意 hash 都匹配）。
+          # 原写法 `libs-${CACHE_EPOCH}-` = `libs-v2-`，与 key 的 `libs-<hash>-v2` 顺序相反 ⇒ 永不命中。
           restore-keys: |
-            gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ env.CACHE_EPOCH }}-
-            gradle-home-${{ env.GRADLE_VERSION }}-${{ env.CACHE_EPOCH }}
+            gradle-home-${{ env.GRADLE_VERSION }}-libs-
             gradle-home-${{ env.GRADLE_VERSION }}-
 
       # Robolectric 的 android-all-instrumented jar 不走 Gradle 依赖解析，
@@ -664,6 +680,18 @@ jobs:
           if [ "${total:-0}" -eq 0 ]; then
             echo "::error::${{ matrix.module }} 一个测试都没跑（filter 不匹配或测试被 skip）"; exit 1
           fi
+
+      # 只在没有命中缓存时保存新条目（用旧缓存当基底、按需创建新缓存）⇒ 不会每次都新增一份。
+      - name: Save Gradle home (miss only)
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        # matrix 的多个 job 可能同时 save 同一个 key（already-exists），不影响结果
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       # 诊断序列模板（DiagnosticsSequenceOutputTest 写到 build/diagnostics/）
       - name: Show diagnostics sequence
