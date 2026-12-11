@@ -39,7 +39,7 @@
 | 序 | 批次 | 内容 | 判据 |
 | --- | --- | --- | --- |
 | **P2-1（原 M3-3c）** | 胶水收口 ✅ **已实现（`430beff`）** | `shadowAttach/Detach` / `currentLeases` / `slotRecords` + 5 个 detach 点**搬进 `SlotStateFacade`**；`VirtualEngine` 只调它 | `VirtualEngine` 3 075 → **3 012（-63）**；门面 `grep shadow` = **0**；golden 待 CI |
-| **P2-2（原 S-1）** | 拆代理族 | `SystemServiceProxyManager` 3 532 行 → 5 文件（Notification/Device/Ui/System/门面）；顺带收 `invokeOriginal` ×13 | 每文件 ≤800 行；`proxyDefaultFor` 单测；`module-deps` 无环 |
+| **P2-2（原 S-1）** | 拆代理族 | `SystemServiceProxyManager` 3 532 行 → 5 文件（Notification/Device/Ui/System/门面）🟡 **第一步已完成**：`invokeOriginal` ×12 → 1（`d7ba7b6`，文件 3 531→3 502，dup 70→59 处）；**拆文件待做**（10 个 handler 已盘点） | 每文件 ≤800 行；`proxyDefaultFor` 单测；`module-deps` 无环 |
 | **P2-3（原 S-2）** | 拆 `VirtualEngine` | 4 块：`LaunchOrchestrator` / `StopOrchestrator` / `InstalledAppsRepository` / `SlotStateService` | 门面公开 **≤15**；golden 12/12；`VirtualEngine` ≤800 行 |
 | P2-4 | 4 个无归属大文件判定（S-3） | `VirtualResourceManager` / `VirtualWindowManager` / `VirtualConfigurationManager` / `StateProbe` | 能拆则拆；不拆写"为什么内聚" |
 
