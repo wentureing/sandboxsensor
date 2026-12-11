@@ -1,7 +1,7 @@
 # SlotStateFacade（代码镜像）
 
 > 路径：`core/virtualization/src/main/java/com/nextvm/core/virtualization/process/SlotStateFacade.kt`
-> 核实基准：容器 `baseline-v150` @ P1-1 / 2026-12-11
+> 核实基准：容器 `baseline-v150` @ P2-1 / 2026-12-11（**已接线**）
 > 上游计划：`docs/计划/README.md` §1.0 **P1-1**
 
 ## 职责
@@ -13,7 +13,7 @@
 - 不持有 `VirtualEngine` / `installedApps`（包名由调用方以 `packageNameOf` 传入）；
 - 不做槽位分配决策（`LaunchPlanner` 的事）；
 - 不写日志文件（通过 `onEvent` 回调把事件交给调用方，测试可捕获）；
-- **当前未接线**：生产路径 0 引用（P1 契约层，Phase 3 接入）。
+- **已接线（P2-1）**：`VirtualEngine` 持有本类，状态读写全部经它。
 
 ## 函数
 
@@ -31,7 +31,7 @@
 
 | 偏差 | 内容 | 判定 | 观测 |
 | --- | --- | --- | --- |
-| **未接线** | 生产路径 0 引用（`grep` 可验证） | **临时**（Phase 3 接入） | `grep SlotStateFacade` 只命中本文件与测试 |
+| **已接线** | 生产引用点 = `VirtualEngine`（1 处字段 + 若干调用） | 必要（P2-1 目标） | `grep SlotStateFacade` 命中门面 |
 | **`leases()` 不合并 stub 集合** | registry 的 `stubs` 可能多个，但 `SlotLease.stubClassName` 只取第一个 | 中性（`SlotReconciler` 只用 instanceId/slot/时间） | 需要多 stub 时另加字段 |
 | **`onEvent` 是普通函数而非日志 API** | 由调用方决定写 `checks.log` 还是丢弃 | 必要（保持纯 JVM 可测） | 测试里用 list 捕获 |
 
