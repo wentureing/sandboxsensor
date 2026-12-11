@@ -5,15 +5,41 @@
 
 ---
 
-## 一、近期目标：**重构**（2026-12-10 更新）
+## 一、近期目标：**重构**（2026-12-11 更新）
 
-> **用户口径（2026-12-10）**：近期只做重构，不夹带功能与缺陷修复。
-> 主线两段：**阶段一 = 注入收敛 + 启动链拆分** → **阶段二 = 状态收敛（`InstanceRuntime`）**。
+> **用户口径**：近期只做重构，不夹带功能与缺陷修复。
 > **与下面旧行冲突时以本节为准**（旧行保留作历史）。
 
-### 1.1 阶段一：注入收敛 + 启动链拆分（**✅ 已完成，2026-12-10**）
+### 1.0 近期重构顺序（**唯一执行表**）
 
-主计划：`计划-重构阶段一-钩子注入收敛与启动链拆分.md`
+| 序 | 批次 | 内容 | 落点 | 判据 | 前置 |
+| --- | --- | --- | --- | --- | --- |
+| ✅ | 阶段一 1.2 | `handleStartActivity` 拆分 170→67 行 | `core:binder` | 12/12 契约（`552280b`） | — |
+| ✅ | 阶段一 1.1 | `bindEngineHooks()` 收 4 项（另 4 项留原位） | `core:virtualization` | 4 项静态检查 + 12/12（`972e6d5`） | — |
+| ✅ | M3-1 | `InstanceRuntime` / `ProcessRuntime` / `Registry` + R1–R6 单测 | `core:virtualization/process` | `module-test` 绿（零接线） | — |
+| **1** | **M3-2 影子双写** | 旧状态照写，同时写 registry；**读仍走旧状态** | `engine/VirtualEngine.kt`（5 处） | `TASKS`/`LIST` 逐字不变；registry 快照与旧状态一致 | 无 |
+| **2** | **D-1′**（可与 1 并行） | `StateProbe.fieldOf` → 用 `diag/Reflect.fieldOf`，删 11 行 | `core:virtualization` | `grep "fun fieldOf"` 只剩 1 处 | 无 |
+| **3** | **M3-3 读切换** | `slotStatus`/`TASKS`/`adoptOrphans` 改读 registry | `VirtualEngine` + `SlotReconciler` | 输出逐字不变；X1/X2 不回归 | 1 |
+| **4** | **M3-4 写切换 + 删旧状态** | 只写 registry；**删** `slots[]` / `runningApps` / `processSlot` 运行时用途 | `VirtualEngine` + `VirtualProcessManager` | `slot-mismatch` 消失；重采 golden 12/12；**体积首次下降** | 3 |
+| **5** | **M3-5 `claimStub` 原子化** | `candidatesFor`+`markInUse` 合一 | `InstanceRuntimeRegistry` + `StubRegistry` | 并发单测 + `LAUNCH_NEW ×3` 不折叠 | 4 |
+| **6** | **stub 命名编译期一致性** | KSP 生成 `StubCatalog` + 构建期校验 manifest | `core:model` + `app` + 新 KSP processor | 改名字/数量/删组件**构建失败** | 设计已就绪 |
+| **7** | **S-1 拆代理族** | `SystemServiceProxyManager` 3 532 行 → 5 文件（顺带收 `invokeOriginal` ×13） | `core:binder` | 每文件 ≤800 行；`proxyDefaultFor` 单测 | 可并行 |
+| **8** | **S-2 拆 `VirtualEngine`** | `Launch` / `Stop` / `InstalledApps` / `SlotState` 四块 | `core:virtualization/engine` | 门面公开 ≤15；golden 12/12 | **M3-4 之后** |
+| 随时 | S-3 / T-1 / T-2 | 4 个无归属大文件判定；`proxyDefaultFor`、`handleStart` 决策外移 | 见设计文档 | 每块有纯 JVM 测 | — |
+| ❌ | 阶段三 | `native-hook.cpp` / `ActivityThreadHook` / 阶段三纯膨胀 | — | — | 不在近期 |
+
+**顺序理由**：
+
+| 约束 | 说明 |
+| --- | --- |
+| **M3 必须先做完 2→5** | 它改的是同一份状态；中途插别的重构会让"影子双写"的对照基线失效 |
+| **S-2 必须在 M3-4 之后** | M3 正在改 `launchApp`/`stopApp`/`slotStatus`，同时拆会互相踩 |
+| **S-1 / D-1′ 可与 M3 并行** | 分别落在 `core:binder` 与 `diag`，与 M3 的改动区不重叠 |
+| **stub 命名（6）不依赖 M3** | 但涉及 `app` 模块与 KSP，建议在 M3-4 之后做，避免同时改 `StubRegistry` 的取名路径 |
+
+### 1.1 阶段一：注入收敛 + 启动链拆分（**✅ 已完成，已归档**）
+
+主计划（已归档）：`../archive/已完成计划-2026-12/计划-重构阶段一-钩子注入收敛与启动链拆分.md`
 
 | 序 | 项 | 状态 | 判据 |
 | --- | --- | --- | --- |
@@ -36,20 +62,7 @@
 
 **变更计划**：`../输出/变更/20261210-阶段一收尾-bindEngineHooks.md`（已执行，`.actual.diff` 待补）。
 
-### 1.1b 阶段一之后：M3（**进行中**）
-
-| 步 | 内容 | 落点（模块/文件） | 状态 |
-| --- | --- | --- | --- |
-| **M3-1** | 新增 `InstanceRuntime` / `ProcessRuntime` / `InstanceRuntimeRegistry` + 单测 R1–R6 | `core:virtualization` / `process/` | ✅ `972e6d5`（`module-test` 绿） |
-| **M3-2** | 影子双写：旧状态照写，同时写 registry；**读还是旧状态** | `engine/VirtualEngine.kt`（5 处调用点） | 📋 待做 |
-| **M3-3** | 读切换：`slotStatus` / `TASKS` / `adoptOrphans` 改读 registry | `VirtualEngine.kt` + `process/SlotReconciler.kt` | 📋 待做 |
-| **M3-4** | 写切换：`launchApp` / `stopApp` / `closeSlot` / `uninstallApp` 只写 registry，**并删旧状态**（`slots[]` / `runningApps` / `VirtualApp.processSlot` 运行时用途） | `VirtualEngine.kt` + `engine/VirtualProcessManager.kt` | 📋 待做 |
-| **M3-5** | `claimStub` 原子领取（`candidatesFor` + `markInUse` 合一） | `process/InstanceRuntimeRegistry.kt` + `engine/StubRegistry.kt` | 📋 待做 |
-
-**M3-4 的"删旧状态"是硬要求**（度量结论：`core:virtualization` 已占全仓 33.2%、9 天净增 +3 486 行）；
-只加不删会让模块继续涨。见 `../现状/质量/现状-代码演进度量-20261210.md` §三。
-
-### 1.2 阶段二：状态收敛（**阶段一之后立刻开始**）
+### 1.2 阶段二：状态收敛（**当前主线，M3**）
 
 主计划：`计划-第二阶段-进程与生命周期治理.md` **§零（唯一执行入口）**
 
@@ -104,13 +117,26 @@
 **1 340 / 8 496 / 2 945** 行（`ActivityManagerProxy` 拆分后 1 388 行）。
 **阶段划分（R1–R4）与 DoD 判据仍然有效，行数需重测后再引用。**
 
-### 1.7 被吸收/作废的旧计划
+### 1.7 被吸收/作废/已归档的旧计划
+
+**2026-12-11 归档 7 篇到 `../archive/已完成计划-2026-12/`**（见该目录 README 的登记表）：
+
+| 文档 | 原因 |
+| --- | --- |
+| `计划-重构阶段一-钩子注入收敛与启动链拆分.md` | **已完成**（1.1 + 1.2，真机 12/12） |
+| `计划-新一轮重构-注册表收束与代理拆分.md` | 研究稿，结论已被第二阶段计划吸收 |
+| `计划-当前主线-嵌合方案与native补缺.md` | 11-29 旧主线 |
+| `计划-阶段0与测试体系补齐.md` | 已被 `module-test` matrix 替代 |
+| `计划-目标导向路线评估.md` / `计划-可运行优先与C-dual.md` / `计划-GOT白名单黑名单与WebView.md` | 评估稿/路线稿，结论已进主题册与现状文档 |
+
+**仍在 `docs/计划/` 根目录的"已吸收"条目**（保留文件，勿单独执行）：
 
 | 文档 | 处置 |
 | --- | --- |
 | `计划-process-slot缺陷登记-20261127.md` | **已被主计划吸收**（§九 三个缺陷、§十三 stub 泄漏）；保留作历史，勿单独执行 |
 | `计划-多实例支持缺口清单.md` | **已被主计划吸收**（§12 / §14）；保留作历史 |
 | 原 `计划-第二阶段-槽位缺陷与代理拆分.md` | **2026-12-08 更名为** `计划-第二阶段-进程与生命周期治理.md` |
+| 8 篇"⚠ 本文件已并入主题册"的存根 | **故意保留**，只用于维持旧引用路径（移动会破坏引用） |
 
 ---
 
@@ -162,19 +188,6 @@
 | 标题写"行数"，统计的其实是 **lizard CSV 行数 = 函数个数**（1932 / 1817） | 标题改"函数数"，并注明代码体积看 `module-deps` |
 
 **⇒ 以后每次 `module-test` 都会回答"这次改动让哪个模块长了多少、有没有引入跨层依赖"，不用再人工跑脚本。**
-
-### 1.10 当前计划的执行顺序（按模块排）
-
-| 序 | 批次 | 涉及模块 / 文件 | 为什么排这里 | 验收 |
-| --- | --- | --- | --- | --- |
-| 1 | **M3-2 影子双写** | `core:virtualization`：`VirtualEngine.kt`（5 处调用点） | 零行为变化，先把新状态接上电 | `TASKS`/`LIST` 逐字不变；registry 快照与旧状态一致 |
-| 2 | **验 P0-2 / BRING_TO_FRONT**（若还没验） | — | 纯只读，确认释放语义 | ✅ P0-2 已验（`killed=1/1`）；`BRING_TO_FRONT` 可补 |
-| 3 | **M3-3 读切换** | `VirtualEngine.kt` + `SlotReconciler.kt` | 读新状态，写仍走旧 | `TASKS` 的 `top=`/`note=`/`slot=` 不变；X1/X2 不回归 |
-| 4 | **M3-4 写切换 + 删旧状态** | `VirtualEngine.kt` + `VirtualProcessManager.kt` | **体积真正下降的唯一一步** | `slot-mismatch` 消失；golden C4/C5/C10 重采后 12/12 |
-| 5 | **M3-5 `claimStub` 原子化** | `InstanceRuntimeRegistry.kt` + `StubRegistry.kt` | 竞态收敛，依赖前四步定型 | 并发单测 + `LAUNCH_NEW ×3` 不折叠 |
-| — | 阶段三（不做） | `core:binder`（`SystemServiceProxyManager` 2 530 NLOC）、`core:hook`（`sc_serve_notif` CCN 155） | 与本轮问题无关 | — |
-
----
 
 ### 1.11 计划的自我检查：职责分割 / 可测试性 / 重复实现（**2026-12-10，诚实评估**）
 
