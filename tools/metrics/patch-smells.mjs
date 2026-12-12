@@ -48,10 +48,19 @@ const p1 = new Map(), p2 = new Map(), p3 = new Map(), p4 = new Map();
 
 for (const [f, t] of src) {
   const lines = t.split('\n');
-  for (const l of lines) {
-    // P1：前置条件外泄（按符号聚合）
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    // P1：前置条件外泄（按符号聚合）。
+    // **必须排除"初始化"模式**：`if (!::x.isInitialized) { x = ... }` 是本类自己在建依赖，
+    // 不是调用方被迫处理 —— 后者才是 Boundary red flag（调用方 `return` / `?.let` / 跳过）。
     const m1 = l.match(/!::(\w+)\.isInitialized/);
-    if (m1) bump(p1, m1[1]);
+    if (m1) {
+      const next1 = (lines[i + 1] || '').trim();
+      const next2 = (lines[i + 2] || '').trim();
+      const isInit = new RegExp(`^${m1[1]}\\s*=`).test(next1) || /^\}\)?$/.test(next1);
+      const assignLater = new RegExp(`\\b${m1[1]}\\s*=`).test(next1 + next2);
+      if (!isInit && !assignLater) bump(p1, m1[1]);
+    }
     // P2：防御包裹（按被包裹的调用名聚合；无法归因时按文件聚合，避免一个 <inline> 吞掉所有信号）
     const m2b = l.match(/runCatching\s*\{\s*(\w+)\.(\w+)\s*\(/);
     if (m2b) bump(p2, `${m2b[1]}.${m2b[2]}`);
