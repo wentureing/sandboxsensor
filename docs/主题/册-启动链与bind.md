@@ -20,7 +20,7 @@
 | **S-e** | **provider 失败必须降级**（`provider FAILED (bind continues)`）：via 的 `androidx.startup` 就是这条 | A | golden C5 |
 | **S-f** | 容器启动后**必须等 ≥10s**（早期窗口：虚拟 PM 包列表未就绪，`J19/J20` 会 `NameNotFound`） | A | `架构-就绪依赖与早期窗口.md` |
 | **S-g** | 判定只读 `run-as` 下的文件（`checks.log`/`breadcrumb-<pid>.log`），**不要用 logcat**（干净安装换 uid 后 I 级被吞） | A | 多次实测 |
-| **S-h** | 启动链已拆到 **1 633 行**（原 4 589），`lifecycle/startup/` 10 个文件 | A | `VirtualApplicationManager` |
+| **S-h** | 启动链已拆到 **1 633 行**（原 4 589），`guestapp/startup/` 10 个文件 | A | `VirtualApplicationManager` |
 | **S-i** | golden 采集边界：`breadcrumb begin` → 首个 `cb onActivityResumed`；不截到文件尾（周期性打点不属于启动链） | A | 采集脚本 |
 | **S-j** | **`startActivity` 有两条入口，`onGuestStarted` 两处都要挂**：主路径 `ActivityManagerProxy.handleStartActivity`（动态代理，绝大多数）+ 兜底 `ActivityBinderWrap`（raw-binder）。2026-12-10 实测曾只挂兜底 ⇒ 回调从未被调用，三轮才定位 | A | `hook guest-start-result` 在 `step3/5/6` 三处出现；`记录-20261203` §17.11 |
 | **S-k** | **`onGuestStarted` 只在投递成功（`code=0` 或 `3`）后调**，参数是**本次实际启动的 stub 类名**；fold-retry 用新 stub 再调一次（两个 stub 都真的被占用了） | A | 同上；`代码镜像/.../ActivityManagerProxy.md` |

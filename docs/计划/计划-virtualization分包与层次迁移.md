@@ -25,7 +25,7 @@
 
 > 用户问："是将原有混杂的什么拆出" —— 逐项回答。
 
-### V-1：拆出「系统服务替身」→ `core:services`
+### V-1：拆出「系统服务替身」→ `core:systemserviceproxy`
 
 **原来混杂在哪**：`core:virtualization` 这个模块里同时住着两类完全不同的东西：
 
@@ -106,7 +106,7 @@ engine/
 
 ---
 
-## 三、层次迁移：三个"服务替身"下移到 `core:services`
+## 三、层次迁移：三个"服务替身"下移到 `core:systemserviceproxy`
 
 ### 3.1 依赖证据（决定能不能迁）
 
@@ -117,11 +117,11 @@ engine/
 | `lifecycle/VirtualConfigurationManager.kt` | **零** nextvm 依赖 | ✅ 可 |
 | `engine/ActivityThreadHook.kt` | `core.common` + `core.model` | ⚠️ 可编译，但**语义不合适**（见 3.3） |
 
-`core:services` 是 L2、`core:virtualization` 是 L4；`virtualization` 已 `implementation(project(":core:services"))` ⇒ 下移**不产生反向依赖**。
+`core:systemserviceproxy` 是 L2、`core:virtualization` 是 L4；`virtualization` 已 `implementation(project(":core:systemserviceproxy"))` ⇒ 下移**不产生反向依赖**。
 
-### 3.2 为什么是 `core:services` 而不是新建包
+### 3.2 为什么是 `core:systemserviceproxy` 而不是新建包
 
-`core:services` 已有 8 539 行、内容就是"系统服务的替身"（`VirtualGmsManager` / `VirtualNetworkManager` / `VirtualPermissionManager` / `VirtualPackageManagerService` …）。三个替身与它们同类，放一起概念一致。
+`core:systemserviceproxy` 已有 8 539 行、内容就是"系统服务的替身"（`VirtualGmsManager` / `VirtualNetworkManager` / `VirtualPermissionManager` / `VirtualPackageManagerService` …）。三个替身与它们同类，放一起概念一致。
 
 **迁移后**：`virtualization` 17 622 → **~15 456**；`services` 8 539 → **~10 705**。
 
@@ -151,7 +151,7 @@ engine/
 
 | 批 | 内容 | 判据 | 风险 |
 | --- | --- | --- | --- |
-| **V-1** | 三个服务替身 → `core:services`（`services/window/`、`services/resource/`、`services/config/`） | `kotlin-lint` + `check-imports`；`module-deps` 无新环；`VirtualEngine` 行数不变 | 低（纯移包 + import） |
+| **V-1** | 三个服务替身 → `core:systemserviceproxy`（`services/window/`、`services/resource/`、`services/config/`） | `kotlin-lint` + `check-imports`；`module-deps` 无新环；`VirtualEngine` 行数不变 | 低（纯移包 + import） |
 | **V-2** | `ActivityThreadHook` → `engine/hook/` | 同上；`engine` 根目录文件数 14 → 13 | 低 |
 | **V-3** | 六个协作类 → `engine/orchestrate/` | 同上；`engine` 根只剩 `VirtualEngine` + `SlotStateFacade` 引用 | 低 |
 | **V-4** | `VirtualApplicationManager`(1 245) 再拆（Guest 装配 / LoadedApk 协调 / 进程记录） | 每块 ≤400；golden 12/12 | **中**（行为相关） |
@@ -178,7 +178,7 @@ engine/
 | 指标 | 现在 | 之后 |
 | --- | --- | --- |
 | `core:virtualization` 行数 | 17 622 | **~15 456（-12%）** |
-| `core:services` 行数 | 8 539 | ~10 705 |
+| `core:systemserviceproxy` 行数 | 8 539 | ~10 705 |
 | `engine` 根目录文件数 | 14 | **1（`VirtualEngine`）+ 子包 2 个** |
 | `window` 包 | 714 | **0（迁走）** |
 | 最大单文件 | `VirtualEngine` 2 297 | 不变（V-4 才动） |

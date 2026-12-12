@@ -62,7 +62,7 @@ python tools/misc/collect-graph-data.py     # 输出 _ref/ShitJumpingVM/_graph.j
 
 ### 3.3 三个"看起来对、其实会误导"的地方
 
-1. **分组名称掩盖分层**：`Interception and Services` 把 `core:binder`（L3）与 `core:services`（L2）放进同一框，看不出 `binder → services` 的方向；
+1. **分组名称掩盖分层**：`Interception and Services` 把 `core:binder`（L3）与 `core:systemserviceproxy`（L2）放进同一框，看不出 `binder → services` 的方向；
 2. **`Sandbox and Hooks` 混了两层**：`SandboxManager`/`VirtualContext`（Java，L1）与 `NativeHookBridge`/`AntiDetectionEngine`（JNI + native）不是一层；
 3. **基于 `main` 分支生成**：`origin/main` 停在旧提交（`683c3c5`），**不含** `baseline-v150` 上的三维归属、`adoptOrphans`、`bindEngineHooks`、M3-1 —— 所以图上没有 `process/` 包不只是"聚合粒度"问题，也是**分支问题**。
 
@@ -91,6 +91,6 @@ VirtualEngine 处于中心，出度 11
 
 **读法**：
 - UI 层（5 个模块）全部指向核心（`持有引擎` / `安装卸载` / `配置` …），只额外共享 `core:designsystem`
-- 核心分四路下沉到系统与服务：`native-hook.cpp`（GOT/PLT）、`core:binder`（AMS/PMS 代理）、`core:services`（VPMS/VAMS）、`core:framework`（APK 解析）
+- 核心分四路下沉到系统与服务：`native-hook.cpp`（GOT/PLT）、`core:binder`（AMS/PMS 代理）、`core:systemserviceproxy`（VPMS/VAMS）、`core:framework`（APK 解析）
 - 核心同时**向上拉起 guest**、**向外 hook Android 服务**
 - 探针是独立 APK，跑在 guest 内，靠 Android API 观测核心行为

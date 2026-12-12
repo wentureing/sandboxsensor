@@ -39,7 +39,7 @@ const LAYER = {
   'core:sandbox': 1,
   'core:hook': 1,
   'core:framework': 1,
-  'core:services': 2,
+  'core:systemserviceproxy': 2,
   'core:binder': 3,
   'core:virtualization': 4,
   'feature:launcher': 5,

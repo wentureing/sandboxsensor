@@ -5,7 +5,7 @@
 //   ① **数量**：一个非核心文件带"极长 import"不正常 —— 说明它把太多具体类型拉进来，
 //      应该引入**包/门面**而不是逐个具体文件。
 //   ② **方向**：低层模块不得 import 高层模块（L0 model/common → L1 apk/sandbox/hook/framework
-//      → L2 services → L3 binder → L4 virtualization → L5 feature → L6 app）。
+//      → L2 systemserviceproxy → L3 binder → L4 virtualization → L5 feature → L6 app）。
 //   ③ **只统计项目内 import**（`com.nextvm.*`）—— `android.*` / `androidx.*` / `kotlin*` /
 //      `java.*` / 第三方库一律**排除**（它们是系统/平台契约，长是正常的）。
 //
@@ -27,7 +27,7 @@ const strict = argv.includes('--strict');
 const LAYERS = [
   [/^core:(model|common|designsystem)$/, 0],
   [/^core:(apk|sandbox|hook|framework)$/, 1],
-  [/^core:services$/, 2],
+  [/^core:systemserviceproxy$/, 2],
   [/^core:binder$/, 3],
   [/^core:virtualization$/, 4],
   [/^feature:/, 5],

@@ -178,7 +178,7 @@
 | 模块（行数） | 现状 | 与本计划的关系 |
 | --- | --- | --- |
 | **core:virtualization 17 220（33.2%）** | 唯一聚合点，依赖 8 个 core 模块 | **M3 的全部改动都在这里**；也是"必须删旧状态"的原因 |
-| core:services 8 539 / core:binder 7 883 | 第二大两块；`SystemServiceProxyManager` 2 530 NLOC 是全仓最大单文件 | 计划排在**阶段三**（纯膨胀），本轮不动 |
+| core:systemserviceproxy 8 539 / core:binder 7 883 | 第二大两块；`SystemServiceProxyManager` 2 530 NLOC 是全仓最大单文件 | 计划排在**阶段三**（纯膨胀），本轮不动 |
 | core:hook 3 263（native 另计 7 305） | C++ 热点 `sc_serve_notif` CCN **155** | 阶段三；规则 21 冻结 JNI/hook 入口 |
 
 **`core:virtualization` 内部 Top 6（占 54%）与归属**：
