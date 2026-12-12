@@ -72,7 +72,7 @@
 | 4 复用进程 | ✅（本次未见 `killed`） | 本次 X1/X3 后 `pid` 未变 |
 | 5–6 收养 | ✅（`adopt-scan` 有；`adopted orphan` 需"有 task 的孤儿"，不可稳定制造） | `证据-golden-5d5a3fd.txt` |
 | 7 Activity 执行 | ✅ | `X3c cb ok … echoOk=true` |
-| **"不得 `killed=1/1`"** | ⚠️ **D9 仍未定位触发者** | §三.2 |
+| **"不得 `killed=1/1`"** | ✅ **根因已修（`573fdf0`）**：`state-detach src=reclaim` 说明是 `reconcileSlots` 误判 STALE。验证判据：容器启动后跑 X1，**不应出现** `state-detach src=reclaim` 与 `killed=1/1` | §D9 |
 
 ---
 
@@ -80,7 +80,7 @@
 
 | # | 缺陷 | 状态 |
 | --- | --- | --- |
-| **D9** | 起第二个 guest Activity 时 slot 进程被"释放+杀"（`killed=1/1`）⇒ Activity 不执行 | 复现 2 次；**绕过办法：重启容器后直接起**；2026-12-10 本轮未复现，仍待 slot 生命周期观测 |
+| **D9** | 起第二个 guest Activity 时 slot 进程被"释放+杀"（`killed=1/1`）⇒ Activity 不执行 | ✅ **根因已定位（2026-12-11，`573fdf0`）**：P4-1b 让 `allocateSlot` 走 registry 后，「已安装未启动」的实例也被 `facade.leases()` 当成运行租约 ⇒ `reconcileSlots` 判 STALE ⇒ 回收 + `GuestProcessStopper` SIGKILL。修法：`InstanceState` 区分 INSTALLED/RUNNING，`leases()` 过滤 INSTALLED。**验证待做**（见 §三.2） |
 | L2 | 两实例共用 slot | 多实例缺口 M4（暂缓） |
 | L11 | `Standard00` 与 guest 内部固定名重叠 | 已登记 |
 | — | `candidatesFor` 曾未过滤已占用 stub（"New instance" 永远拿 `Standard00`） | 已修（`c0394e8`） |
@@ -96,7 +96,7 @@
 | # | 事项 |
 | --- | --- |
 | 1 | D9 的触发条件是否只有"先跑 ProbeActivity 再起 WebViewProbeActivity"，还是更普遍的"同 guest 第二个 Activity" |
-| 2 | `slot released stubs slot=1 killed=1/1` 是谁触发的（会话复用清理？STOP 的延迟效应？）—— 未定位到代码路径 |
+| 2 | ~~`slot released stubs slot=1 killed=1/1` 是谁触发的~~ | ✅ **已定位（2026-12-11）**：`state-detach src=reclaim`（`reconcileSlots` 把已安装未启动的实例判 STALE）。另有 `src=stop` 来自显式 `STOP`。见 §D9 |
 | 3 | 跨应用（A→B）在**不同 slot** 时，task 归属与栈行为（只验证了派发） |
 | 4 | 多实例 M1–M8 的代价（VPMS/代理按 instanceId 改键、合成路径带 instanceId）未量化 |
 
