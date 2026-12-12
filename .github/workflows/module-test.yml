@@ -396,6 +396,14 @@ jobs:
             node tools/metrics/patch-smells.mjs --repo ../container
           } 2>&1 | tee -a /tmp/fast-checks/all.txt
 
+      # import 方向与数量：只统计项目内 import（android/androidx/kotlin/java/第三方全部排除）。
+      # 判据：① 非核心文件项目内 import 过长 ⇒ 应引入包/门面而非逐个具体类；
+      #       ② 低层模块 import 高层模块 ⇒ 方向违规。
+      - name: Import surface (direction + count)
+        working-directory: sensor
+        continue-on-error: true
+        run: node tools/metrics/import-surface.mjs --repo ../container --max 40 --top 15 2>&1 | tee -a /tmp/fast-checks/all.txt || true
+
       - name: Upload fast-checks report
         if: always()
         # 「测试 <30s 的部分」统一打包：lizard / jscpd / 同名函数 / cppcheck / hook-tables
