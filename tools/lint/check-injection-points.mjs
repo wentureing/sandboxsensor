@@ -23,7 +23,7 @@ const PROXY = path.join(
 );
 const ENGINE = path.join(
   REPO,
-  'core/virtualization/src/main/java/com/nextvm/core/virtualization/engine/VirtualEngine.kt',
+  'core/virtualization/src/main/java/com/nextvm/core/virtualization/VirtualEngine.kt',
 );
 
 for (const f of [PROXY, ENGINE]) {
