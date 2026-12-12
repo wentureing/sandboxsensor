@@ -1,7 +1,7 @@
-# 册：进程、slot 与跨应用调用（2026-12-10）
+# 册：进程、slot 与跨应用调用（2026-12-11）
 
-- **时效**：2026-12-10 复核。触发复核：① slot/租约实现变更 ② 多实例（M1–M8）启动 ③ 跨应用链路变更
-- **核实基准**：容器 `baseline-v150` @ `2e05104` / 2026-12-10；真机 `10AFA8169Z0039G`
+- **时效**：2026-12-11 复核。触发复核：① slot/租约实现变更 ② 多实例（M1–M8）启动 ③ 跨应用链路变更 ④ **`SlotStateFacade` / `InstanceState` 语义变更**
+- **核实基准**：容器 `baseline-v150` @ `573fdf0` / 2026-12-11；真机 `10AFA8169Z0039G`（vc254，干净安装）
 - **可信度**：A=实测 / B=代码级 / C=推测
 - **替代**：集中 `架构/架构-slot租约与进程术语.md`、`架构/架构-进程名与包名身份模型.md`、`架构/架构-recents多任务与guest会话收尾.md`、
   `设计/设计-process-slot测试分层与matrix.md`、`计划/计划-第二阶段-进程与生命周期治理.md`（**取代** `计划-process-slot缺陷登记-20261127.md`、
@@ -10,10 +10,53 @@
 
 ---
 
+## 零、当前实现结构（2026-12-11，P1–P4 重构后）
+
+> **一句话**：**`InstanceRuntimeRegistry` 是唯一真相**；`SlotStateFacade` 是唯一读写入口；
+> `runningApps` / `slotLeases`（`SlotLeaseRegistry`）/ `processManager.allocateSlot` 都已退役或降级。
+
+| 层 | 类 | 职责 |
+| --- | --- | --- |
+| **状态（唯一真相）** | `InstanceRuntimeRegistry` | 两索引（`byInstance` / `processes`）+ `InstanceRuntime(slot/stubs/taskId/state)` |
+| **读写入口** | **`SlotStateFacade`** | `attachState`（含 `state` 参数）/ `detachState` / `leases()` / `leaseOf()` / `slotOf()` / `allocateSlot()` / `noteTaskId` / `releaseStubByClass` |
+| 状态查询/回收 | `SlotStateService` | `slotStatus`（250ms TTL）/ `adoptOrphans`（防抖 2s）/ `reconcileSlots`（三阶段） |
+| 窗口关闭 | `WindowCloser` | L1：`closeWindow` / `closeWindowsOfInstance` / `closeWindowsOfSlot` |
+| 已安装实例 | `InstalledAppsRepository` | `_apps` StateFlow + `findApp*` / `update` / `upsert` / `remove` |
+| LoadedApk 构造 | `FrameworkLoadedApkFactory` | `getOrCreateClassLoader` + `createFrameworkLoadedApk` |
+| Intent 契约 | `LaunchIntentSpec` / `LaunchIntentBuilder` | 5 个 extra 键的唯一来源 |
+
+**已退役**：`runningApps`（P3-1a 删除）、`SlotLeaseRegistry`（**P4-2 删除**，租约并入 registry）。
+**降级**：`VirtualProcessManager` 只保留 **pid ↔ slot 映射**（`setSlotPid`/`getSlotForPid`），`allocateSlot` 标 `@deprecated`。
+
+### 打点（判读入口，全部 `hookStage` 双写 checks.log + debug-trace.log）
+
+| 打点 | 含义 |
+| --- | --- |
+| `state-attach src=launch|reuse|adopt|allocate instance=… slot=… stub=… claimed=…` | 谁登记了实例（`allocate` = 安装；其余 = 启动/收养） |
+| `state-detach src=stop|uninstall|reclaim|close-slot-fallback instance=… was=…` | **谁释放了实例**（D9 的定位手段） |
+| `state-reattach` | slot 变化导致的自愈重建 |
+| `stub-claim-retry` | 并发抢占同一 stub（P3-2 原子领取的重试路径） |
+| `slot-source registry=N legacyOnly=M total=T` | registry 与旧租约的覆盖差异（`legacyOnly>0` = 覆盖不全） |
+
+### `InstanceState` 的语义（P4-2 修 D9 的关键）
+
+| 值 | 何时写入 | reconcile 怎么处理 |
+| --- | --- | --- |
+| **`INSTALLED`** | `allocateSlot`（安装时） | **不当作运行租约** ⇒ 不会被判 STALE |
+| `RUNNING` | `launchApp`（launch/reuse）/ `adoptOrphans` | 有租约；无进程 ⇒ STALE ⇒ 回收 |
+
+**为什么必须区分**：不区分时，容器启动后 `reconcileSlots` 会把"已安装未启动"的实例全判成 STALE ⇒ 回收 + SIGKILL（`killed=1/1`，D9）。
+
+---
+
+
+
 ## 一、现行结论
 
 | # | 结论 | 等级 | 证据 |
 | --- | --- | --- | --- |
+| **R-n** | **`InstanceRuntimeRegistry` 是唯一真相**（P1–P4 重构后）：`runningApps` 已删、`SlotLeaseRegistry` 已删、`processManager` 只留 pid 映射。读写统一经 `SlotStateFacade` | A | §零；`573fdf0` |
+| **R-o** | **`InstanceState` 必须区分 `INSTALLED`（安装）与 `RUNNING`（启动）**：`leases()` 只把 RUNNING 当运行租约，否则容器启动时 `reconcile` 会误杀已安装实例（D9） | A | §零；`573fdf0` |
 | **R-a** | 身份三层：系统面进程名 `com.nextvm.app:pN`（不能改）/ 管理面 `$pkg:p$slot`（不进 guest 可见 API）/ **guest 可见 = 纯包名** | A | `架构-进程名与包名身份模型.md` |
 | **R-b** | 顺序契约：`cacheProcessSlotFromCurrentName()` 必须**早于** `setArgv0`（改名不可逆） | A | 同上 |
 | **R-c** | `slot` 0–9，一个 slot 一个进程；租约（lease）是"占槽凭证"，不是会话清单 | A | `架构-slot租约与进程术语.md` |
