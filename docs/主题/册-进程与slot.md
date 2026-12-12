@@ -123,7 +123,7 @@
 
 | # | 缺陷 | 状态 |
 | --- | --- | --- |
-| **D9** | 起第二个 guest Activity 时 slot 进程被"释放+杀"（`killed=1/1`）⇒ Activity 不执行 | ✅ **根因已定位（2026-12-11，`573fdf0`）**：P4-1b 让 `allocateSlot` 走 registry 后，「已安装未启动」的实例也被 `facade.leases()` 当成运行租约 ⇒ `reconcileSlots` 判 STALE ⇒ 回收 + `GuestProcessStopper` SIGKILL。修法：`InstanceState` 区分 INSTALLED/RUNNING，`leases()` 过滤 INSTALLED。**验证待做**（见 §三.2） |
+| **D9** | 起第二个 guest Activity 时 slot 进程被"释放+杀"（`killed=1/1`）⇒ Activity 不执行 | ✅ **根因已定位（2026-12-11，`573fdf0`）**：P4-1b 让 `allocateSlot` 走 registry 后，「已安装未启动」的实例也被 `facade.leases()` 当成运行租约 ⇒ `reconcileSlots` 判 STALE ⇒ 回收 + `GuestProcessStopper` SIGKILL。修法：`InstanceState` 区分 INSTALLED/RUNNING，`leases()` 过滤 INSTALLED。✅ **已验证（2026-12-12，vc255）**：启动后 + 跑 X1 均**无新的 `state-detach src=reclaim`、无 `killed=1/1`**，`X1 dispatched` 成功 |
 | L2 | 两实例共用 slot | 多实例缺口 M4（暂缓） |
 | L11 | `Standard00` 与 guest 内部固定名重叠 | 已登记 |
 | — | `candidatesFor` 曾未过滤已占用 stub（"New instance" 永远拿 `Standard00`） | 已修（`c0394e8`） |
