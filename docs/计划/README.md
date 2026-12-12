@@ -27,8 +27,8 @@
 | **1** | **7 张空表收敛 S-1**：`SystemServiceProxyManager`(4 张) + `ContentResolverProxy`(3 张) 标 `@Deprecated`，四处 "never filled" 注释合并进镜像文档 | 这些表完全空，却逼着每个查表点写兜底分支、四处注释"发丧"、测试跑一条不可达的路（`现状-重复实现与双重真相-20261212.md` §二） | 零行为变化；`grep "never filled"` 只剩 1 处（文档里） |
 | **2** | **P2-2 内部分工盘点**（`SystemServiceProxyManager` 3 374 行 / 10 handler） | 按 2026-12-12 新口径：**不因行数拆包**，先看内部分工是否真的不清 | 产出「每文件一句话职责」；若已清晰则**不拆**并写明理由 |
 | **3** | **P2-3 门面收口**：`VirtualEngine` 项目内 import **57 → ≤40**（唯一超阈值文件），`initialize` CCN 17 / 176 行 | 门面 import 57 意味着它直接认识 57 个类型，是"职责没切干净"的硬信号 | 门面公开 ≤15；golden 12/12；import ≤40 |
-| **4** | **命名收尾**：`GuestApplicationBinder.kt:636` 的 `hostPkg` → `hostPackageName`；`VirtualEngine.kt:1069/1098` 的 `val pkg` → `packageName` | 本轮统一漏掉的 2 处，属"同概念在相邻函数换名字"（`设计-包命名规范.md` §9.2） | 约 10 行；`check-imports` + 一次 `module-test` |
-| **5** | **`BinderProxyManager.isVirtualPackage` 的 `@Deprecated` 指引修正** | 它写着"判定统一走 `SystemServiceProxyManager.isVirtualPackage`"，而那条路的前半段是空表 → 指错了 | 1 行注释/注解 |
+| **4** | ~~命名收尾 2 处~~ | ✅ **2026-12-12 已做**：`hostPkg`→`hostPackageName`（binder:636）、`val pkg`→`packageName`（VirtualEngine:1069/1098） | 约 10 行；`check-imports` + `kotlin-lint` 通过 |
+| **5** | ~~`BinderProxyManager.isVirtualPackage` 的 `@Deprecated` 指引修正~~ | ✅ **2026-12-12 已删除**（用户口径：那里在重构中完全废弃）：连同 `ContentResolverProxy.isVirtualPackage` + `BinderProxyManager.virtualApps`（删方法后只写不读的第 8 张表） | 0 调用者，静态检查通过 |
 | **6** | **golden 废弃准备** | P2-3 之后 bind 链结构冻结，才能把 golden 从"CI 门禁"降为"参考基线"，届时锁死的日志文本（`v142-redirect` / `v130-watchdog` / `v143-datadir`）才可改 | P2-3 完成 + golden 12/12 复核 |
 
 ### 0.3 不紧迫（P2，记录在案）
