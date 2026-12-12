@@ -152,6 +152,14 @@ node tools/release/gh-api.mjs --logs <run-id> probe-reports/run-logs.zip
 
 覆盖顺序：`GH_TOKEN_N=<N>`（1-based）> `GH_TOKEN_PURPOSE` > 默认第 1 行。
 
+**两个 token 互为后备**（2026-12-12 实测二次）：同一条 `runs?per_page=3` 查询，
+
+- `GH_TOKEN_PURPOSE=default`（第 1 行）→ `ECONNRESET … before secure TLS connection`
+- `GH_TOKEN_PURPOSE=content`（第 2 行）→ **HTTP 200**
+
+⇒ 撞 `ECONNRESET` 时先**换另一行的 token** 重试（`GH_TOKEN_N=2` / `GH_TOKEN_N=1`），再怀疑网络。
+两行各 5000/h，互不挤占配额；长时间跑 CI 查询 + 下载，很容易把某一行用光。
+
 **误判提醒**：报 `ECONNRESET / TLS 握手前被断开` 时，先查 token 用途，**不要**先怀疑代理或 IP 限流
 （2026-12-12 就是这样绕了一圈：先测代理端口是通的，然后才按 token 用途重试成功）。
 
