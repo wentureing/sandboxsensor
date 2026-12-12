@@ -2,6 +2,60 @@
 
 > 回答：**接下来做什么、按什么顺序做。**
 > 写作模板（`AGENTS.md` 硬要求）：目标 / 影响范围 / diff 预览 / 风险 / 回退 / 验证方法。
+> 最近变更：**2026-12-12 — 新增 §零 三分视图**（紧迫 / 要做 / 不紧迫），§1.0 保留为详情。
+
+---
+
+## 零、三分视图（2026-12-12，**先看这张**）
+
+> 分档判据：**紧迫** = 有明确证据的缺陷（可能崩溃/静默失败），不修会持续误导；
+> **要做** = 方向已定、有可验证判据、在当前重构主线内；
+> **不紧迫** = 已记录在案、有理由暂缓（容量限制 / 跨模块 / 收益低）。
+
+### 0.1 紧迫（P0）
+
+| # | 项 | 证据 | 判据 |
+| --- | --- | --- | --- |
+| **P0-1** | **manifest 的 stub 声明 slot 5–9 与 `VirtualConstants` 不一致**：常量说每 slot Standard 5 / SingleTop 2 / SingleTask 2，manifest 里 slot 5–9 只有 3 / 1 / 1 | `记录-20261212-stub池容量与task上限.md` §四 | `buildSlotMappings()` 给 slot 5–9 生成的 `Standard03/04`、`SingleTask01` 在 manifest 里不存在 → 启动新 task 抛 `ActivityNotFoundException`（比容量不足更隐蔽） |
+
+> 当前**没有**其他 P0：CI 全绿（`module-test #180`、`build-container #257`），vc256 真机 bind 链六条契约全对、hook 计数与基线一致。
+
+### 0.2 要做（P1，重构主线）
+
+| 序 | 项 | 为什么是现在 | 判据 |
+| --- | --- | --- | --- |
+| **1** | **7 张空表收敛 S-1**：`SystemServiceProxyManager`(4 张) + `ContentResolverProxy`(3 张) 标 `@Deprecated`，四处 "never filled" 注释合并进镜像文档 | 这些表完全空，却逼着每个查表点写兜底分支、四处注释"发丧"、测试跑一条不可达的路（`现状-重复实现与双重真相-20261212.md` §二） | 零行为变化；`grep "never filled"` 只剩 1 处（文档里） |
+| **2** | **P2-2 内部分工盘点**（`SystemServiceProxyManager` 3 374 行 / 10 handler） | 按 2026-12-12 新口径：**不因行数拆包**，先看内部分工是否真的不清 | 产出「每文件一句话职责」；若已清晰则**不拆**并写明理由 |
+| **3** | **P2-3 门面收口**：`VirtualEngine` 项目内 import **57 → ≤40**（唯一超阈值文件），`initialize` CCN 17 / 176 行 | 门面 import 57 意味着它直接认识 57 个类型，是"职责没切干净"的硬信号 | 门面公开 ≤15；golden 12/12；import ≤40 |
+| **4** | **命名收尾**：`GuestApplicationBinder.kt:636` 的 `hostPkg` → `hostPackageName`；`VirtualEngine.kt:1069/1098` 的 `val pkg` → `packageName` | 本轮统一漏掉的 2 处，属"同概念在相邻函数换名字"（`设计-包命名规范.md` §9.2） | 约 10 行；`check-imports` + 一次 `module-test` |
+| **5** | **`BinderProxyManager.isVirtualPackage` 的 `@Deprecated` 指引修正** | 它写着"判定统一走 `SystemServiceProxyManager.isVirtualPackage`"，而那条路的前半段是空表 → 指错了 | 1 行注释/注解 |
+| **6** | **golden 废弃准备** | P2-3 之后 bind 链结构冻结，才能把 golden 从"CI 门禁"降为"参考基线"，届时锁死的日志文本（`v142-redirect` / `v130-watchdog` / `v143-datadir`）才可改 | P2-3 完成 + golden 12/12 复核 |
+
+### 0.3 不紧迫（P2，记录在案）
+
+| # | 项 | 为什么暂缓 |
+| --- | --- | --- |
+| **1** | **stub 池容量**（via 第 3 个窗口失败） | 是容量设计上限不是回归；扩容要动 160 个 manifest 组件 + 一轮完整真机回归。已记录 `记录-20261212-stub池容量与task上限.md`（用户 2026-12-12：不紧急修复） |
+| **2** | **池空时可读反馈**（现在只有 `E` 日志、UI 无提示） | 可随时做的小改善，但不阻塞 |
+| **3** | **`luhnCheckDigit` ×2 合并** | 跨模块（binder / hook），计划 §1.11 记过"上游未完成" |
+| **4** | **`checkPermission` 两份业务实现改名区分** | 语义不同（默认 GRANTED vs DENIED），只防误用，无实际缺陷 |
+| **5** | **`Diag*` / `Diagnostics*` 与 `*Proxy` / `*Bridge` 命名统一** | 用户明示暂时不改（`设计-包命名规范.md` §9.3） |
+| **6** | **注释里的 `vXXX` → 语义标签**（245 行 / 41 文件） | 用户定「用补充代替修改」；纯可读性，零功能收益 |
+| **7** | **`check-naming.mjs` 基线**（守"变量名太短"） | 445 处存量需基线豁免；detekt/ktlint 都做不到，只能自写 |
+| **8** | **P3-1 / P3-2 / P3-3**（写切换 / `claimStub` 原子 / 接线 P1 契约） | 在 P2 结构就位后才动行为（用户口径：先结构后功能） |
+| **9** | **P4-2 / P4-3**（删旧路径 / stub 命名 KSP） | 收尾批次 |
+
+### 0.4 已完成（本轮，供对照）
+
+| 批 | 提交 | 内容 |
+| --- | --- | --- |
+| R-1 / R-2 | `fc6e7e6` / `299d4be` | 3 个缩写包改全称；`engine` 拆 7 个对象包、门面留根 |
+| V-4 | `6a9569b` | `VirtualApplicationManager` 1 342 → 门面 109 + `guestapp/` 三类 |
+| R-3 A/B/C | `80f8786` / `6e6df41` / `3b1eda3` | `lifecycle/` 消失；`diag` → `diagnostics` |
+| R-4 | `9d3eb16` | `core:services` → `core:systemserviceproxy`（模块+包名+目录） |
+| 命名统一 | `4e8ac5e` | `pkg`/`guestPkg`/`hostPkg`/`vctx`/`instId` → 全称（13 文件 59 行） |
+| watchdog 抽取 | `1a88724` | `startWatchdog` → `diagnostics/MainThreadStallWatchdog.kt` |
+| 真机验证 | — | vc256：六条契约全对、`applied=3 slots=29`、`hook-syms applied=12` 与基线一致 |
 
 ---
 
