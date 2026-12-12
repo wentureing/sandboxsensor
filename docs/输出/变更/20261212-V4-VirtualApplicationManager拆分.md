@@ -191,7 +191,57 @@ node tools/release/gh-api.mjs --dispatch module-test.yml main ref="baseline-v150
 
 ### 仍欠的
 
-1. `docs/代码镜像` 缺 `DexMemDump.kt` / `StateProbe.kt` 的镜像文档（本轮只补了 `DiagSuspendGate`、`GuestBreadcrumb`、`webview/` 两份）。
-2. `startWatchdog` 仍建议从 `GuestApplicationBinder` 移到 `diagnostics/`。
+1. `docs/代码镜像` 缺 `DexMemDump.kt` / `StateProbe.kt` 的镜像文档 → **已补**（`diagnostics/dump/DexMemDump.md`、`diagnostics/probe/StateProbe.md`）。
+2. `startWatchdog` 仍建议从 `GuestApplicationBinder` 移到 `diagnostics/` → **已做**（`diagnostics/MainThreadStallWatchdog.kt`，binder 899 → 809 行）。
 3. 真机回归：本轮全部是改名，但 `hostname`/栈帧里的类名变了，若之前有按 `at com.nextvm...lifecycle...` 过滤日志的分析脚本，需要同步（仓库内未发现此类脚本）。
+
+---
+
+## 真机验证（2026-12-12，`container-baseline-v150-1a88724.apk` = build-container #256）
+
+> 目的：证明 V-4 拆分 + R-3 四处搬包 + `MainThreadStallWatchdog` 抽取之后，guest bind 链**行为未变**。
+> 静态检查与 CI 只能证明"能编译"，不能证明"bind 链完整"。
+
+### 取包与装机
+
+| 步骤 | 命令 / 结果 |
+| --- | --- |
+| 下载 | `GH_PROXY_MODE=proxy GH_TOKEN_PURPOSE=content node tools/release/gh-api.mjs --asset container-baseline-v150-1a88724.apk dist/container-1a88724.apk` → `saved … (22 910 557 bytes)` |
+| 校验 | sha256 `f0865eac…74bcf5` 与 release `digest` 一致 ✓ |
+| 装机 | `adb install -r` → `Success`；`versionCode=256`；`MANAGE_EXTERNAL_STORAGE: allow` 未被清掉 |
+| 开关快照 | `getprop` 里 `debug.nextvm.*` **全部为空**（= 代码默认，`loadMonitor` 默认开）；`debug.probe.suite` 为空 |
+
+### 判据（guest = `com.sandbox.probe`，instance `com.sandbox.probe_1797003568367`）
+
+`breadcrumb-31425.log`：
+
+| 契约 | 实测行 | 结果 |
+| --- | --- | --- |
+| C3 元数据先读 | `+68ms v118-provider-fields idx=0 …` < `+75ms bind start …` | ✓ |
+| C5 provider 全 attach 才 onCreate | `+159ms provider attachInfo enter` → `+171ms provider ok` → `+171ms Application.onCreate enter` | ✓ |
+| C6 onCreate → 重定向 → 诊断 → watchdog | `+172ms onCreate exit ok` → `+200ms v142-redirect registered rules=22` → `+208ms guest diagnostics installed` → `+209ms v130-watchdog started` | ✓ 顺序与 golden 一致 |
+| C7 callbacks → bind complete → newActivity | `+210ms engine breadcrumb callbacks registered` → `+210ms bind complete (framework path)` → `+233ms instr newActivity` | ✓ |
+| C8 Activity 生命周期 | `+233ms instr newActivity` → `+271ms cb onActivityResumed` | ✓ |
+| C9 非豁免 guest 必须 patch datadir | `+207ms v143-datadir pkg=com.sandbox.probe … -> /data/user/0/com.sandbox.probe ; mDataDir -> …` | ✓ |
+
+**hook 基线对照**（`debug-trace.log` / `hook-syms.log`）：
+
+| 指标 | 实测（#256） | 基线（2026-12-01） | 结论 |
+| --- | --- | --- | --- |
+| `hook stats(+5s)` | `applied=2 slots=17 rules=22` | `applied=2/3` | 一致 |
+| `hook stats(+20s)` | `applied=3 slots=29 rules=22` | `applied=3 slots=29` | **完全一致** |
+| `hook-syms.log` | `applied=12` + 12 个符号（`open/stat/access/fopen/mkdirat/openat/syscall/mkdir/rename/unlink/__system_property_get/dl_iterate_phdr`） | 同 | 一致 |
+| 崩溃 / bind FAILED | 无（`FAILED/SKIP` 命中项都是已知诊断分支：`v79` 反射探测、`v116` 探针无 PluginLoader、`appBase-wr SKIP already-wrapped`） | — | ✓ |
+
+容器 pid `31234`、guest pid `31425` 均存活。
+
+### 结论
+
+**V-4 / R-3 / MainThreadStallWatchdog 对 guest 启动链零影响**：六条契约顺序全对，hook 计数与 2026-12-01 基线逐项相同，`v130-watchdog started` 证明新抽取的对象被成功调用。
+
+### 这一步还顺带纠正了一个流程错误
+
+下载失败时我先怀疑了代理/IP（`ECONNRESET … before secure TLS connection`），实际是**用错了 token**：
+`--asset` / `--logs` 属"内容读取"，必须 `GH_TOKEN_PURPOSE=content`（`token.txt` 第 2 行）。
+已固化到 `AGENTS.md`、`docs/主题/册-测试与CI.md`（C-d / C-j）、`docs/现状/README.md` §三。
 
