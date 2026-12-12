@@ -73,6 +73,8 @@
 | 签名 | 固定 keystore，SHA-256 `60:AD:A6:…:40:B3:2C` |
 | WebView | Chrome/126.0.6478.71（`/product/app/WebViewGoogle64/`） |
 | Gradle / NDK | Gradle 8.9 / NDK 27.1.12297006 / CMake 3.22.1 |
+| **Release 产物下载** | ✅ **`GH_TOKEN_PURPOSE=content`（`token.txt` 第 2 行）+ 代理**；走 `releases/download` 浏览器式 URL。用默认 token（第 1 行）做内容读取会 `ECONNRESET … before secure TLS connection`（2026-12-12 实测，见 `../主题/册-测试与CI.md` C-j） |
+| 代理 | `127.0.0.1:12450`（`7897` 已废弃）；`GH_PROXY_MODE=proxy|direct` 切换 |
 
 ## 四、维护约定
 

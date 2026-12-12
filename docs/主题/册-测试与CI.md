@@ -123,12 +123,37 @@ node tools/release/gh-clean-release.mjs --older-than 2 --apply
 | **C-a** | 容器代码在独立仓库（`wentureing/ShitJumpingVM`），主仓库 CI 通过 `actions/checkout` 拉它 ⇒ **主仓库 push 与容器代码无关**，容器永远手动 | A |
 | **C-b** | `module-test` 的 matrix 只编 `:core:*`；`:app`/`:feature` 的类型错误曾两次漏到 `container-build`（5 分钟）→ 新增 `compile-app` job | A |
 | **C-c** | `cpp-core-test` 只编 2–4 个 TU，秒级；不新增 workflow（挂在 module-test 里） | A |
-| **C-d** | 下载 Release asset **必须用浏览器式 URL**（`github.com/.../releases/download/...`）；API asset 路径实测 90s 内只下 4MiB（风控/限速） | A |
+| **C-d** | 下载 Release asset **必须用浏览器式 URL**（`github.com/.../releases/download/...`）+ **content token**；API asset 路径实测 90s 内只下 4MiB（风控/限速） | A |
 | **C-e** | 代理 `127.0.0.1:12450` 与直连**都可用**（实测各 4 次 API 调用均 HTTP 200，直连更快 ~1.0s vs 1.4–2.6s） | A |
 | **C-f** | `push-https.ps1` 在 token.txt 改多 PAT 后**必 401**（旧版 `Get-Content -Raw` 把两行拼成一个 token + RepoRoot 少一层）→ 已修 | A |
 | **C-g** | **`--logs` 在 run 未完成时 404**；查单 job 产物必须用 **`--artifact`**（job 一上传就能下） | A |
 | **C-h** | **jscpd 任何模式（strict/weak）都抓不到"同名不同实现"** —— 它要求 token 序列结构相同，而 6 份 `isVirtualPackage` 结构各异；能抓的是 **lizard 的函数清单聚合** | A |
 | **C-i** | **detekt 抓不到 public 的 0 调用**（需全仓调用图）→ 那类靠 **`@Deprecated` + 编译器警告**（编译器做全仓解析，最准） | A |
+| **C-j** | **`--asset` / `--logs` 必须用 `GH_TOKEN_PURPOSE=content`**（`token.txt` 第 2 行）。用默认的第 1 行做内容读取会报 `ECONNRESET … before secure TLS connection established`（2026-12-12 实测：换 content token 后同一 URL 一次成功 22 910 557 B）。**不是代理坏、不是 IP 被封** | A |
+
+### C-j 的操作口径（2026-12-12）
+
+`token.txt` 两行、两个 PAT 各 5000/h，用途分开（避免互相挤占配额）：
+
+| 行 | `GH_TOKEN_PURPOSE` | 用途 |
+| --- | --- | --- |
+| 第 1 行 | `default`（默认） | 常规 API：`runs` / `--jobs` / `--dispatch` / release **元数据** |
+| **第 2 行** | **`content`** | **内容读取：`--asset` 下 APK、`--logs` 下日志** |
+
+```powershell
+# 下 APK
+$env:GH_PROXY_MODE='proxy'; $env:GH_TOKEN_PURPOSE='content'
+node tools/release/gh-api.mjs --asset container-baseline-v150-<sha>.apk dist/c.apk
+
+# 下日志
+$env:GH_PROXY_MODE='proxy'; $env:GH_TOKEN_PURPOSE='content'
+node tools/release/gh-api.mjs --logs <run-id> probe-reports/run-logs.zip
+```
+
+覆盖顺序：`GH_TOKEN_N=<N>`（1-based）> `GH_TOKEN_PURPOSE` > 默认第 1 行。
+
+**误判提醒**：报 `ECONNRESET / TLS 握手前被断开` 时，先查 token 用途，**不要**先怀疑代理或 IP 限流
+（2026-12-12 就是这样绕了一圈：先测代理端口是通的，然后才按 token 用途重试成功）。
 
 ---
 

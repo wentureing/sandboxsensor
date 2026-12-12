@@ -510,17 +510,41 @@ node tools/release/gh-api.mjs "/repos/wentureing/sandboxsensor/actions/runs?per_
 即使装上也会与 CI 版本不一致；而 CI 的 matrix 已经覆盖 8 个模块 + `compile-app`，
 本地复跑既慢又不可比。**唯一例外**：需要在真机验证的（adb / 探针）仍在本地做。
 
-## 下载 Release asset：**必须用浏览器式 URL，不要走 API asset 路径**（2026-11-27 实测）
+## 下载 Release asset：**必须用 content token + 浏览器式 URL**（2026-11-27 定 URL；2026-12-12 补 token）
 
-`gh-api.mjs --asset` 现在走
+`gh-api.mjs --asset` 走
 `https://github.com/wentureing/sandboxsensor/releases/download/<tag>/<asset>`
 （= 浏览器点 releases 页面的同一条路径）+ 浏览器 headers（UA / Referer / Accept-Language），
 **不再用** `api.github.com/repos/.../releases/assets/<id>`。
+
+### ★ 下载/取日志必须用 `token.txt` 的**第 2 行**（content token）
+
+`token.txt` 两行，用途不同，**用错必失败**（2026-12-12 实测）：
+
+| 行 | `GH_TOKEN_PURPOSE` | 用途 |
+| --- | --- | --- |
+| 第 1 行 | `default`（默认） | 常规 API：`runs` 列表、`--jobs`、`--dispatch`、release **元数据** |
+| **第 2 行** | **`content`** | **内容读取：`--asset` 下 APK、`--logs` 下日志** |
+
+```powershell
+# ✅ 正确：下 APK / 下日志
+$env:GH_PROXY_MODE='proxy'; $env:GH_TOKEN_PURPOSE='content'
+node tools/release/gh-api.mjs --asset container-baseline-v150-1a88724.apk dist/container-1a88724.apk
+
+# ❌ 错误：用默认 token 做内容读取 → 实测报
+#    [tls->github] api.github.com/...: ECONNRESET Client network socket disconnected before secure TLS connection was established
+$env:GH_PROXY_MODE='proxy'
+node tools/release/gh-api.mjs --asset container-baseline-v150-1a88724.apk dist/container-1a88724.apk
+```
+
+覆盖顺序：`GH_TOKEN_N=<N>`（1-based）> `GH_TOKEN_PURPOSE=default|content` > 默认第 1 行。
 
 | 方式 | 22MB 容器 APK 实测 |
 | --- | --- |
 | `api.github.com/.../assets/<id>` + `Accept: application/octet-stream` | 90s <4MiB、多次被中断/超时（判风控/限速） |
 | **`github.com/.../releases/download/apk-latest/<name>`（浏览器式）** | **3.3s 完成**，sha256 与 API `digest` 一致 |
+| 浏览器式 URL + **default token**（2026-12-12） | ❌ `ECONNRESET ... before secure TLS connection` |
+| 浏览器式 URL + **content token**（2026-12-12） | ✅ 22 910 557 B 一次成功，sha256 一致 |
 
 其它约定：
 - 代理默认 `GH_PROXY_MODE=proxy`（`127.0.0.1:12450`）；直连用 `GH_PROXY_MODE=direct` 显式切换；
