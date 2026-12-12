@@ -21,6 +21,78 @@
 
 ---
 
+## 二之一、到底"拆出什么"（详细说明）
+
+> 用户问："是将原有混杂的什么拆出" —— 逐项回答。
+
+### V-1：拆出「系统服务替身」→ `core:services`
+
+**原来混杂在哪**：`core:virtualization` 这个模块里同时住着两类完全不同的东西：
+
+| 类型 | 例子 | 它其实属于哪一层 |
+| --- | --- | --- |
+| **引擎编排** | `VirtualEngine` / `lifecycle/*` / `SlotStateService` | L4 virtualization（容器自己的逻辑） |
+| **系统服务替身** | `VirtualWindowManager` / `VirtualResourceManager` / `VirtualConfigurationManager` | **L2 services**（和 `VirtualGmsManager` / `VirtualNetworkManager` / `VirtualPermissionManager` 同类） |
+
+**为什么这是"混杂"**：`VirtualWindowManager` 做的事是"替身 WindowManager"（改窗口参数、insets、PiP），
+它**不依赖任何 virtualization 的内部状态**（实测 import 只有 `core.common.runSafe`）。
+把它留在 virtualization，等于让 L4 模块背着一堆 L2 的活。
+
+**拆出什么**：
+
+| 文件 | 行数 | 依赖证据 |
+| --- | --- | --- |
+| `window/VirtualWindowManager.kt` | 714 | 仅 `core.common.runSafe` |
+| `lifecycle/VirtualResourceManager.kt` | 1 000 | 仅 `core.common`（AndroidCompat/findField/findMethod/runSafe） |
+| `lifecycle/VirtualConfigurationManager.kt` | 452 | **零** nextvm 依赖 |
+
+**拆完的效果**：`virtualization` **-2 166 行**（17 622 → ~15 456）；`services` 8 539 → ~10 705；
+`virtualization/window/` 目录清空。
+
+### V-2：拆出「Java 反射 hook 实现」→ `engine/hook/`
+
+**原来混杂在哪**：`engine` 包的 14 个文件平铺，其中两个各占 ~2 000 行，但职责完全不同：
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `VirtualEngine` | 2 297 | **编排**（决定何时 launch/stop/attach） |
+| **`ActivityThreadHook`** | **1 905** | **hook 实现**（反射替换 `ActivityThread.mH` / `mPackages` / `Instrumentation`） |
+
+**为什么这是"混杂"**：hook 实现是"怎么骗过框架"，编排是"什么时候做什么"。
+两者放同一层，读者要在一个 14 文件平铺的目录里区分。
+
+**拆出什么**：`engine/ActivityThreadHook.kt` → `engine/hook/ActivityThreadHook.kt`（只改 package）。
+
+**拆完的效果**：`engine` 根目录 14 → 13 个文件，且新增明确的 `hook/` 子包语义。
+
+### V-3：拆出「引擎协作者」→ `engine/orchestrate/`
+
+**原来混杂在哪**：P2-3 拆出的 6 个协作类与 `VirtualEngine` **平铺在同一层**：
+
+| 类 | 职责 | 与 VirtualEngine 的关系 |
+| --- | --- | --- |
+| `SlotStateService` | 状态查询/收养/回收 | 被门面调用 |
+| `WindowCloser` | L1 关窗 | 被门面调用 |
+| `InstalledAppsRepository` | 已安装实例 | 被门面调用 |
+| `FrameworkLoadedApkFactory` | LoadedApk/CL 构造 | 被门面调用 |
+| `LaunchIntentSpec` / `LaunchIntentBuilder` | Intent 契约 | 被门面调用 |
+
+**为什么这是"混杂"**：它们**都是门面的协作者**（门面调它们，它们不互相调），
+平铺在 `engine` 根目录会让"谁是门面、谁是协作"看不出来。
+
+**拆出什么**：6 个类 → `engine/orchestrate/`（只改 package + import）。
+
+**拆完的效果**：`engine` 结构变成：
+
+```
+engine/
+  VirtualEngine.kt        ← 唯一门面
+  hook/                   ← hook 实现
+  orchestrate/            ← 6 个协作者
+```
+
+---
+
 ## 二、六个问题（按危害排序）
 
 | # | 问题 | 证据 |
