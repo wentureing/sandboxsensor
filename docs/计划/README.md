@@ -18,6 +18,21 @@
 > **为什么先结构后功能**：在干净结构上做行为变更，出错容易定位、回退范围小；
 > 反之（边改结构边改行为）一旦 golden 变红，分不清是"搬迁错了"还是"功能改错了"。
 
+#### ⚠ 判据修正（2026-12-12，用户口径，覆盖下文所有"体积/行数"目标）
+
+> **原话**：「单个大包只要内部分工合理，可以分为小包，文档清晰，即使整体体积大，也不在重构范围内。」
+
+| 判据 | 现在还算不算重构理由 |
+| --- | --- |
+| 单文件/单包**行数大**（>800、>3500） | ❌ **不算**。只作"职责是否单一"的提示，不是达标线 |
+| **内部分工是否合理**（职责单一、命名确切、依赖单向） | ✅ **算**，这是唯一的结构判据 |
+| **文档是否清晰**（镜像文档四节齐全、模块表可读） | ✅ **算**，与分工并列 |
+| **重复实现 / 双重真相 / 死状态**（0 调用者、空表、两份等价实现） | ✅ **算**，见 `../现状/质量/现状-重复实现与双重真相-20261212.md` |
+| 为压 jscpd weak 重复率而合并接口镜像骨架 | ❌ 不算（那是 AOSP 接口的必然形状） |
+
+**对下面 P2-2 / P2-3 的影响**：它们的**动机**从"文件太大"改为"内部分工不清 / 文档缺失 / 存在双重真相"。
+若改完判定"内部分工其实合理"，**允许不拆**，只要写清理由（这比硬拆成 5 个人人看不懂的小文件更有价值）。
+
 #### P1 契约层（**可先写、不接线**）
 
 | 序 | 批次 | 内容 | 判据 |
@@ -39,8 +54,8 @@
 | 序 | 批次 | 内容 | 判据 |
 | --- | --- | --- | --- |
 | **P2-1（原 M3-3c）** | 胶水收口 ✅ **已实现（`430beff`）** | `shadowAttach/Detach` / `currentLeases` / `slotRecords` + 5 个 detach 点**搬进 `SlotStateFacade`**；`VirtualEngine` 只调它 | `VirtualEngine` 3 075 → **3 012（-63）**；门面 `grep shadow` = **0**；golden 待 CI |
-| **P2-2（原 S-1）** | 拆代理族 | `SystemServiceProxyManager` 3 532 行 → 5 文件（Notification/Device/Ui/System/门面）🟡 **第一步已完成**：`invokeOriginal` ×12 → 1（`d7ba7b6`，文件 3 531→3 502，dup 70→59 处）；**拆文件待做**（10 个 handler 已盘点） | 每文件 ≤800 行；`proxyDefaultFor` 单测；`module-deps` 无环 |
-| **P2-3（原 S-2）** | 拆 `VirtualEngine` | 4 块：`LaunchOrchestrator` / `StopOrchestrator` / `InstalledAppsRepository` / `SlotStateService` | 门面公开 **≤15**；golden 12/12；`VirtualEngine` ≤800 行 |
+| **P2-2（原 S-1）** | 拆代理族 | `SystemServiceProxyManager` 3 502 行 → 按**系统服务**分文件（Notification/Device/Ui/System/门面）🟡 **第一步已完成**：`invokeOriginal` ×12 → 1（`d7ba7b6`）；**拆文件待做**（10 个 handler 已盘点）。⚠ **动机修正（2026-12-12）**：不因"3502 行"而拆，而因**7 张空表 + 4 份双重真相**（见 `../现状/质量/现状-重复实现与双重真相-20261212.md`）——先收敛死状态，再看是否需要拆文件 | 内部分工能一屏列清（每个文件一句话职责）；`proxyDefaultFor` 单测；`module-deps` 无环；空表按 S-1/S-2 收敛 |
+| **P2-3（原 S-2）** | 拆 `VirtualEngine` | 4 块：`LaunchOrchestrator` / `StopOrchestrator` / `InstalledAppsRepository` / `SlotStateService`。⚠ **动机修正（2026-12-12）**：不因"2544 行"而拆，而因**门面 import 57 个项目内类型**（唯一超阈值 40）且 `initialize` CCN 17/176 行 | 门面公开 ≤15；golden 12/12；**门面项目内 import ≤40**（当前 57） |
 | P2-4 | 4 个无归属大文件判定（S-3） | `VirtualResourceManager` / `VirtualWindowManager` / `VirtualConfigurationManager` / `StateProbe` | 能拆则拆；不拆写"为什么内聚" |
 
 #### P3 功能引入（**在 P2 的结构上做**）

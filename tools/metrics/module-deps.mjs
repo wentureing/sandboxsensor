@@ -205,13 +205,39 @@ for (const r of reverse.sort((a, b) => b.count - a.count)) {
 console.log('');
 
 // ---- 体积基线对比（回答"增长方向"） ----
+
+/**
+ * 模块改名映射（旧名 → 现名）。基线 tsv 里仍是旧名时按此翻译，避免把一次改名读成
+ * "删掉一个模块 + 新增一个模块"。**只加不改**：旧名保留，新名指向它。
+ * 加新条目时同时更新 docs/现状/质量/现状-重复实现与双重真相-20261212.md 的改名台账。
+ */
+const MODULE_RENAMES = {
+  'core:services': 'core:systemserviceproxy',
+};
+
+/** 旧名 → 现名（无映射时原样返回）。 */
+function canonicalModule(name) {
+  return MODULE_RENAMES[name] ?? name;
+}
+
+/** 现名 → 它从哪个旧名改来（用于输出标注）。 */
+function renameSource(name) {
+  for (const [oldName, newName] of Object.entries(MODULE_RENAMES)) {
+    if (newName === name) return oldName;
+  }
+  return null;
+}
+
 function readBaseline(file) {
   const map = new Map();
   if (!fs.existsSync(file)) return map;
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue;
     const [m, n] = line.split('\t');
-    if (m && n) map.set(m.trim(), parseInt(n, 10));
+    if (m && n) {
+      const key = canonicalModule(m.trim());
+      map.set(key, (map.get(key) ?? 0) + parseInt(n, 10));
+    }
   }
   return map;
 }
@@ -251,7 +277,9 @@ if (baselinePath) {
     } else {
       for (const c of CHANGED.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))) {
         const flag = Math.abs(c.pct) >= SIZE_WARN_PCT ? ' ⚠' : '';
-        console.log(`  ${c.mod.padEnd(22)} ${String(c.old).padStart(7)} → ${String(c.now).padStart(7)}  ${c.delta >= 0 ? '+' : ''}${c.delta} (${c.pct >= 0 ? '+' : ''}${c.pct}%)${c.isNew ? ' [新模块]' : ''}${flag}`);
+        const renamedFrom = renameSource(c.mod);
+        const tag = c.isNew ? ' [新模块]' : renamedFrom ? ` [改名自 ${renamedFrom}]` : '';
+        console.log(`  ${c.mod.padEnd(22)} ${String(c.old).padStart(7)} → ${String(c.now).padStart(7)}  ${c.delta >= 0 ? '+' : ''}${c.delta} (${c.pct >= 0 ? '+' : ''}${c.pct}%)${tag}${flag}`);
       }
       const growing = CHANGED.filter((c) => c.pct >= SIZE_WARN_PCT);
       if (growing.length) {
