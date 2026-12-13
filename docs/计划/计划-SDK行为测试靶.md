@@ -116,3 +116,52 @@ S sdkcheck summary host=… ok=3 suspicious=0
 | 1 | 新建 `sdktest` 模块（主仓库），还是并入 `probe`？ | **新建**（探针有"零第三方依赖"约束） |
 | 2 | Sentry 用 `sentry-android-core`（不含 NDK，体积小）还是完整包？ | **core**（我们只关心 device context） |
 | 3 | 先 B-1 校准再 B-2，还是直接 B-2？ | 先 B-1（否则宿主不 ok 时无法判定容器结果） |
+
+---
+
+## 七、**先测 maps：`maps` 探针（2026-12-13 用户要求，先于任何改动）**
+
+> 用户原话：「针对 `/proc/self/maps` 扫描，应该**先用探针测出现在的数据，不要直接开始**」。
+
+`/proc/self/maps` 是容器最容易暴露、也是改动风险最高的地方（见 `../架构/架构-设备指纹检测面与容器对抗面.md` §8.4 的 R-1～R-4）。
+**在改任何黑名单/过滤逻辑之前，必须先量出"现在的数据长什么样"。**
+
+### 7.1 新增探针项：`ProbeMapsActivity`
+
+| 采集项 | 输出 |
+| --- | --- |
+| 总行数 | `maps.total=<n>` |
+| **含 `nextvm` 的行数与样本** | `maps.nextvm.count=<n>` + 前 5 行 |
+| **含容器包名路径的行数** | `maps.hostpath.count=<n>`（`/data/user/0/com.nextvm.app/...`） |
+| **可疑关键字命中**（`frida`/`magisk`/`zygisk`/`shamiko`/`xposed`/`lsplant`/`dobby`/`substrate`/`virtualapp`/`sandbox`/`libprobe`） | 每个词一行 `maps.hit.<word>=<n>` |
+| **可执行匿名段**（`--xp` 且路径为空或 `[anon:...]`） | `maps.anon.exec=<n>` + 样本 |
+| **已加载 so 列表**（去重后的 basename） | `maps.sos=<n>` + 前 20 个 |
+| `/proc/self/smaps` / `maps` 的可读性 | `maps.smaps.readable=true|false` |
+
+输出：`files/maps-probe.txt`（与 `identity-probe.txt` 同风格，一项一行）。
+
+### 7.2 判据（宿主 vs 容器）
+
+| 指标 | 宿主（基准） | 容器（待测） | 差值说明什么 |
+| --- | --- | --- | --- |
+| `nextvm` 行数 | **0** | 若 >0 → **当前过滤已漏**（或过滤未生效） | 说明 `maps_line_visible` 没覆盖到这条路径 |
+| 可疑词命中 | 0 | 若 >0 → 列出的词应进黑名单（U1） | 直接给出"该加哪些词"的**实测依据** |
+| 匿名可执行段 | 少量（JIT） | 若显著更多 → 可能是我们的 hook 留下的痕迹 | D-2/inline hook 暴露 |
+| so 列表里的容器库 | 0 | 若出现 `libprobe.so`/容器库 → 过滤缺口 | — |
+
+### 7.3 为什么先做这个（而不是先改黑名单）
+
+| 理由 | 说明 |
+| --- | --- |
+| 避免"猜着加词" | 现在黑名单 7 词是**凭经验**加的；实测能告诉我们**这台设备上真实命中什么** |
+| 避免白改 | 如果容器内 `nextvm` 行数本来就是 0（说明过滤已生效），那 U1 就不是紧急项 |
+| 建立回归基线 | 改完过滤后重跑，数字应下降 → **可验证** |
+| 风险最低 | 只读，不改任何 hook |
+
+### 7.4 与 B 批的关系
+
+```text
+M-1（先做）：ProbeMapsActivity → 宿主 + 容器各跑一次 → 拿到基线数字
+B-1/B-2    ：sdktest（RootBeer/Emulator/Sentry）→ 拿到"判定层"基线
+然后才动   ：U1 黑名单 / U2 dl_iterate_phdr —— 有数字支撑，改完可回归对比
+```
