@@ -165,3 +165,94 @@ M-1（先做）：ProbeMapsActivity → 宿主 + 容器各跑一次 → 拿到�
 B-1/B-2    ：sdktest（RootBeer/Emulator/Sentry）→ 拿到"判定层"基线
 然后才动   ：U1 黑名单 / U2 dl_iterate_phdr —— 有数字支撑，改完可回归对比
 ```
+
+---
+
+## 八、Java 层能力对比操作单（2026-12-13，工具已就绪）
+
+> 工具：`probe/src/main/java/com/sandbox/probe/ProbeJavaLayerActivity.java`（提交 `ce5f528`）。
+> 约束（用户 2026-12-13）：**容器内 guest 没有"设备状态信息"（`READ_PHONE_STATE`）权限，不做完整测试** ——
+> Telephony 类挂 `ProbeIdentityActivity`，本 Activity 只覆盖无权限可测的 Java 面。
+
+### 8.1 探测项（5 组 60 项）
+
+| 组 | 项数 | 关键项 |
+| --- | --- | --- |
+| A 身份与进程 | 13 | `ctx.packageName` / `proc.uid` / `ctx.appInfo.dataDir` |
+| **B PackageManager（`#1`/`#2`）** | 8 | 同名 API 连调两次 → **看 Binder/PMS 缓存是否让结果不同** |
+| C Context 路径 | 8 | `path.filesDir` / `path.dataDir` / `path.obbDir` |
+| D 权限态 | 6 | 容器内预期全 `denied` |
+| **E Binder 实现类** | 10 | ⭐ **`binder.*.class`** —— J1 动态代理会返回 `$Proxy…`，宿主返回 `Stub$Proxy` |
+| **F 栈帧（前 8 帧）** | 1 | ⭐ 看有没有 `$Proxy` / 容器类 |
+| G ClassLoader | 5 | `cl.self` / `cl.self.toString` |
+| H 文件可见性 | 8 | `/proc/self/maps`、`/system/bin/su`、`/sdcard` |
+| I 设备信息（无权限） | 14 | `dev.androidId` / `Build.*` / `memoryInfo` / `networkOperator` |
+
+### 8.2 步骤
+
+**前置**
+
+```powershell
+$S='10AFA8169Z0039G'
+adb -s $S devices                       # 必须看到 device
+adb -s $S shell "appops get com.nextvm.app MANAGE_EXTERNAL_STORAGE"   # 导入通道需要 allow
+```
+
+**步骤 1：下载 + 校验（三道，防 GitHub Actions 缓存导致旧产物）**
+
+| # | 校验 | 命令 / 判据 |
+| --- | --- | --- |
+| 1 | **cache-hit 状态** | 看 #90 日志 `Cache Android SDK` / `Cache Gradle home` 的 `cache-hit`；两者都只缓存**工具与依赖**，不含 `probe/build/` ⇒ 命中不影响代码 |
+| 2 | **asset 名含新 sha** | `probe-main-<commit7>-arm64-v8a.apk`，`<commit7>` 必须 = `ce5f528` |
+| 3 | **装后 versionName** | `adb shell dumpsys package com.sandbox.probe \| grep versionName` → 应含新 sha |
+
+```powershell
+$env:GH_PROXY_MODE='proxy'; $env:GH_TOKEN_PURPOSE='content'
+node tools/release/gh-api.mjs --asset probe-main-ce5f528-arm64-v8a.apk dist/probe-ce5f528.apk
+adb -s $S install -r dist/probe-ce5f528.apk
+```
+
+**步骤 2：宿主跑（基线）**
+
+```powershell
+adb -s $S shell "am start -n com.sandbox.probe/.ProbeJavaLayerActivity"
+Start-Sleep -Seconds 3
+adb -s $S shell "run-as com.sandbox.probe cat files/java-layer.txt" > probe-reports/java-layer-host.txt
+```
+
+**步骤 3：容器内跑（待测）**
+
+```powershell
+adb -s $S push dist/probe-ce5f528.apk /sdcard/Download/probe-ce5f528.apk
+adb -s $S shell "am broadcast -n com.nextvm.app/.CmdReceiver -a com.nextvm.cmd.INSTALL --es path /sdcard/Download/probe-ce5f528.apk"
+# 等 INSTALL 完成（读 CmdReceiver 输出）
+adb -s $S shell "am broadcast -n com.nextvm.app/.CmdReceiver -a com.nextvm.cmd.LAUNCH_ACTIVITY --es pkg com.sandbox.probe --es activity com.sandbox.probe.ProbeJavaLayerActivity"
+Start-Sleep -Seconds 6
+# 取容器内 guest 的 files 目录
+adb -s $S shell "run-as com.nextvm.app sh -c 'ls files/virtual/data | grep probe'"
+adb -s $S shell "run-as com.nextvm.app cat files/virtual/data/com.sandbox.probe_<ts>/files/java-layer.txt" > probe-reports/java-layer-container.txt
+```
+
+**步骤 4：对比**
+
+```powershell
+node tools/tmp/compare-java-layer.mjs probe-reports/java-layer-host.txt probe-reports/java-layer-container.txt
+```
+
+### 8.3 判据（重点看五处差异）
+
+| # | 项 | 宿主（基线） | 容器（预期） | 若不同说明 |
+| --- | --- | --- | --- | --- |
+| **1** | `binder.pm` / `binder.activity` 等 | `…IPackageManager$Stub$Proxy` | **`com.sun.proxy.$Proxy…` 或容器类** | ⭐ **J1 代理被 `getClass()` 看穿** |
+| **2** | `stack.frames` | 全是 `com.sandbox.probe.*` + framework | 若出现 `$Proxy` / `com.nextvm.*` | ⭐ **栈痕迹**（比 1 更硬，因为栈是运行时真相） |
+| **3** | `pm.*#1` vs `#2` | 两次一致 | 若 `#1`/`#2` 不同 | Binder/PMS 缓存导致首末次不一致 → 本身是可检测信号 |
+| **4** | `path.filesDir` 等 | `/data/user/0/com.sandbox.probe/…` | 很可能 `/data/user/0/com.nextvm.app/files/virtual/data/…` | **方案 A（真路径）的固有暴露**（已知取舍） |
+| **5** | `dev.androidId` | 16 hex | 应与宿主**相同**（U4 未接线） | 确认 U4 缺口真实存在 |
+
+### 8.4 已知不需要测的（用户 2026-12-13 明确）
+
+| 跳过项 | 原因 |
+| --- | --- |
+| `getImei` / `getSubscriberId` / `getSimSerialNumber` | 容器内无 `READ_PHONE_STATE`；且真机也拿不到（已实测） |
+| `getLine1Number` | 同上（形态取决于权限，留给 PermissionProxy 之后） |
+| `WifiInfo.getMacAddress` | 需 `ACCESS_WIFI_STATE`，容器内无 |
