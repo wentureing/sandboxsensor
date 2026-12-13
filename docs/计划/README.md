@@ -46,6 +46,7 @@
 | **9** | **P4-2 / P4-3**（删旧路径 / stub 命名 KSP） | 收尾批次 |
 | **12** | **`FileManagerScreen.kt` 的 10 个 `components.*` import 改通配** | import 聚合评估里唯一值得做的一处（纯 UI 组合、无同名风险，省 9 行）；其余位置 import 多说明"职责宽"，见 `../现状/质量/现状-重复实现与双重真相-20261212.md` 附录二 |
 | **13** | **crash guard 补诊断**：`installMainLooperCrashGuard` 重抛前把 `类型 + message + 前 8 帧` 写进 breadcrumb | deepseek 崩溃只能从系统 crash buffer 反推；约 10 行、零行为变化（见 `../输出/记录/记录-20261212-deepseek启动崩溃采样.md` P-1） |
+| **16** | **maps 对抗提前做**（用户 2026-12-13 要求提前）：**M3 黑名单扩充**（`frida`/`magisk`/`zygisk`/`shamiko`/`riru`/`epic`/`pine`/`yuki`/`virtualapp`/`sandbox`/`libprobe`）+ **M1 `dl_iterate_phdr` 过滤**（现在 hook 了但只透传） | 两者都是小时级：M3 加字符串；M1 在 `hooked_dl_iterate_phdr` 回调里按 `dlpi_name` 过滤。`transform_maps_line` 已可用，无需重写（见 `../架构/架构-设备指纹检测面与容器对抗面.md` §八） |
 | **10** | **P2-2 内部分工盘点**（`SystemServiceProxyManager` 3 374 行 / 10 handler） | **2026-12-12 从不紧急下调**：它的前提是 7 张空表先解，而空表卡在"设备伪装暂不实现"上；前提没到，盘点得不出结论。见 `../现状/质量/现状-计划删除但受阻清单-20261212.md` A-1/A-2 |
 | **11** | **B 类零调用保留项**的标注（`AntiDetectionEngine` / `IdentitySpoofingEngine` / `FileAccessInterceptor` / `ensureWebViewResources` / `ProcessLauncher` / `Diagnostics(Sink)`） | 加 `// 零调用但保留：<原因>` KDoc + 能 `internal` 就 `internal`；不删（删除会丢已调研的检测点清单与契约层） |
 | **14** | **`IdentitySpoofingEngine` 接线**（`ANDROID_ID` / `Build.*` / IMEI 伪装） | deepseek 崩溃的头号嫌疑：APMPlus 依赖设备标识，而该引擎**零调用**（`现状/README.md` 标 ❌）。属功能引入，排在重构收尾后第一功能批；先按记录里的 P-4 做判别实验 |
