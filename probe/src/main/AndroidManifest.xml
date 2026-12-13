@@ -114,6 +114,24 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <!--
+          Java 层能力边界探针（2026-12-13）：宿主与容器各跑一次做对比。
+
+          只覆盖**不需要「设备状态信息」权限**的项（容器内 guest 默认无 READ_PHONE_STATE，
+          Telephony 留给 ProbeIdentityActivity）。重点三组：
+            E. binder.*.class  —— getSystemService 返回的实现类名（J1 动态代理会暴露 $Proxy）
+            F. stack.frames    —— 栈帧里有没有 $Proxy/容器类
+            B. pm.*#1/#2       —— 同名 API 连调两次，看 Binder/PMS 缓存是否让结果不同
+
+          用法：adb shell am start -n com.sandbox.probe/.ProbeJavaLayerActivity
+                adb shell run-as com.sandbox.probe cat files/java-layer.txt
+        -->
+        <activity
+            android:name=".ProbeJavaLayerActivity"
+            android:exported="true"
+            android:icon="@android:drawable/sym_def_app_icon"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!--
           UiTestActivity（v1.5+）：纯 UI 排查页。
           只显示可长按选中的文本，不跑任何虚拟环境检查，也不自动 finish。
 
