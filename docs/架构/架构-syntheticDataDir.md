@@ -2,6 +2,11 @@
 
 > **这是 `VirtualConstants.syntheticDataDir` 及其同族函数的唯一说明文档。**
 > 改这几个函数、或调整 `PATH_FIDELITY_WHITELIST` 之前，先读这里。
+>
+> **2026-12-13 合并**：原 `设计/设计-guest包名路径欺骗机制pathFidelity.md` 已归档到
+> `../archive/已并入-20261213/`，其结论是——**这个机制本项目早已存在**（`pathFidelity` / `v135-pathfidelity`），
+> 只是**只对白名单包启用**；要做的不是新建机制，而是**评估能否全量启用**（评估结论见
+> `../设计/设计-白名单分级与hook生效矩阵.md` 的四档位，与 `../现状/现状-路径欺骗分层与危险现象.md` 的 L0–L4）。
 
 - 代码位置：`core/model/src/main/java/com/nextvm/core/model/ProcessSlot.kt`（`VirtualConstants`）
 - 消费方：`core/sandbox/.../VirtualContext.kt`（13+ 处 `pathFidelity` 分支）、
