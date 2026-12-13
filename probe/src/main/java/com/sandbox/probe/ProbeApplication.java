@@ -25,5 +25,7 @@ public class ProbeApplication extends Application {
         // 验证 Application.mBase 是否已在本回调之前换成 VirtualContext。
         // Provider/Activity 的 getPackageName() 走它们自己的 ctx，测不到这一点。
         Report.appIdentity(this);
+        // 环境检查默认执行（Gaia 里只能靠 logcat，见计划 §9）。
+        JavaLayerChecks.run(this);
     }
 }

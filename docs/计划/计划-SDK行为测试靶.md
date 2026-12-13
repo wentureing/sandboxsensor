@@ -256,3 +256,59 @@ node tools/tmp/compare-java-layer.mjs probe-reports/java-layer-host.txt probe-re
 | `getImei` / `getSubscriberId` / `getSimSerialNumber` | 容器内无 `READ_PHONE_STATE`；且真机也拿不到（已实测） |
 | `getLine1Number` | 同上（形态取决于权限，留给 PermissionProxy 之后） |
 | `WifiInfo.getMacAddress` | 需 `ACCESS_WIFI_STATE`，容器内无 |
+
+---
+
+## 九、探针改造：环境检查默认执行 + 双通道输出（2026-12-13 用户要求）
+
+> 用户：「探针的环境检查**改为默认执行**，结果写入磁盘，我计划在 **gaia 手动运行**之后，你获取结果」。
+
+### 9.1 先答"Gaia 里写盘的正确方式"（读档结论）
+
+`docs/archive/已完成过程记录-2026-11/记录-Gaia内WebView对照-W2正常与容器差异.md` §五 已实测：
+
+| 路径 | 写入 | adb 能否取 |
+| --- | --- | --- |
+| `filesDir` → `/data/user/0/<gaia>/gaia/data/user/0/com.sandbox.probe/files/…` | ✅ OK | ❌ `Permission denied` |
+| `externalRoot` / `externalFiles`（Gaia 镜像到自己的 `Android/data`） | ✅ OK | ❌ `Permission denied` |
+| `run-as com.app.hider.master.pro.cn` | — | ❌ `package not debuggable` |
+| 设备 root | — | ❌ 无 `su` |
+
+> **⇒ 结论：写盘在 Gaia 场景下取不到；`adb logcat -d -s <TAG>` 是唯一出口。**
+> v1.13 的成熟做法是**跑完用 `R| ` 前缀把完整报告重放一遍**，一次 dump 就能拿全：
+> ```powershell
+> adb logcat -d -s WVP | Select-String "R\|" | ForEach-Object { ($_.Line -split 'R\| ',2)[1] }
+> ```
+
+### 9.2 改造设计
+
+| 项 | 设计 |
+| --- | --- |
+| **触发** | `ProbeApplication.onCreate()` 调 `JavaLayerChecks.run(this)` —— **默认执行，不需要 `am start`**；Activity 保留为手动入口 |
+| **采集** | 把 `ProbeJavaLayerActivity` 的九组逻辑搬进 `JavaLayerChecks`（纯职责：采集 + 输出） |
+| **输出通道 1** | `files/java-layer.txt`（容器内 `run-as` 可取） |
+| **输出通道 2** | `Log.i("PROBE_JL", "key=value")` 逐行（**Gaia 唯一出口**） |
+| **输出通道 3** | 结束时 `Log.i("PROBE_JL", "R| k1=v1;k2=v2;…")` **重放**，按 ≤3 000 字符分批（logcat 单条约 4 000 字节上限） |
+| **TAG** | `PROBE_JL`（与既有 `PROBE`/`WVP` 区分，便于 `-s PROBE_JL` 精确抓） |
+| **开关** | 无（探针是测试工具，默认全跑）；但 `run()` 加幂等保护，避免多进程重复跑 |
+| **不做的** | 不改 `ProbeRunner`（106 项 native 探针），不碰 `check-probe-ids` golden |
+
+### 9.3 取结果命令（Gaia 场景）
+
+```powershell
+# 跑完（用户在 Gaia 里点图标）后：
+adb logcat -d -s PROBE_JL | Select-String 'R\|' | ForEach-Object { ($_.Line -split 'R\| ',2)[1] }
+# 或取逐行版：
+adb logcat -d -s PROBE_JL | Select-String '=' | ForEach-Object { ($_.Line -split 'PROBE_JL: ',2)[1] }
+```
+
+### 9.4 骨架（规则 25 第②步，本轮）
+
+```java
+public final class JavaLayerChecks {
+    public static final String TAG = "PROBE_JL";
+    public static void run(Context ctx) { /* TODO(9.2): 采集 + 三通道输出 */ }
+}
+```
++ `ProbeApplication.onCreate()` 加一行调用（零行为变化：run 体为空）。
++ Activity 的搬迁留到下一批（避免同批改两个文件）。
