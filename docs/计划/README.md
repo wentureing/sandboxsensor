@@ -2,43 +2,87 @@
 
 > 回答：**接下来做什么、按什么顺序做。**
 > 写作模板（`AGENTS.md` 硬要求）：目标 / 影响范围 / diff 预览 / 风险 / 回退 / 验证方法。
-> 最近变更：**2026-12-12 — 新增 §零 三分视图**（紧迫 / 要做 / 不紧迫），§1.0 保留为详情。
+> 最近变更：**2026-12-13 — 按最新认识重写 §零**：新增 §0.0 已完成清单，重排 §0.2.1（A1/A3 已完成、M2 暂缓、A4 待决策），
+> 并把"对抗能力逐层盘点"作为事实基线固定引用。
 
 ---
 
-## 零、三分视图（2026-12-12，**先看这张**）
+## 零、三分视图（2026-12-13 重写，**先看这张**）
 
-> 分档判据：**紧迫** = 有明确证据的缺陷（可能崩溃/静默失败），不修会持续误导；
-> **要做** = 方向已定、有可验证判据、在当前重构主线内；
-> **不紧迫** = 已记录在案、有理由暂缓（容量限制 / 跨模块 / 收益低）。
+> 分档判据：**紧迫** = 有明确证据的缺陷（可能崩溃/静默失败）；
+> **要做** = 方向已定、有可验证判据；
+> **不紧迫** = 已记录、有理由暂缓（容量限制 / 跨模块 / 收益低 / 需先决策）。
+> **事实基线**：`../现状/质量/现状-对抗能力逐层盘点-20261213.md`（已实现 10 项 / 不完善 9 项 / 待实现 7 项）。
+
+### 0.0 最近完成（2026-12-12～13，都有实测证据，**不要再当待办**）
+
+| 项 | 结果 | 证据 |
+| --- | --- | --- |
+| **A1 `targetSdkVersion`** | ✅ 容器内 `target=35`（原 0）、`getTargetSdkVersion=35` | `记录-20261213-Java层能力容器内外对比.md` §七 |
+| **A3 `getPackagesForUid(myUid)`** | ✅ `[com.sandbox.probe]`（原 `[com.nextvm.app]`） | 同上 |
+| **探针三通道**（文件 + W 级 logcat + `R\|` 重放） | ✅ 文件 86 行 / logcat 175 条；`I` 级被 vivo 全吞 → 改 `W` | 同上 §七 |
+| **Gaia 三方对照**（宿主 / 我们 / Gaia，20 项） | ✅ 判定 8 项反转 | 同上 §六 |
+| **分支治理** | ✅ `main` 重置到 `ad79f66`；旧线存 `archive/main-20261125` | `设计-分支治理与CI门禁-20261213.md` |
+| **via 离线页面列表** | ✅ **文档更正**：2026-12-05 已修复（`getPackageName()` 在 wrap 后返回 guest） | `../archive/错误结论-2026-12/merged-记录-20261205-via离线页面路径修复机制.md` §三 |
+| **文档合并**（4 篇 SDK 拦截主题 + 2 篇身份主题 → 2 篇） | ✅ 归档到 `../archive/已并入-20261213/` | 该目录 `README.md` |
 
 ### 0.1 紧迫（P0）
 
 | # | 项 | 证据 | 判据 |
 | --- | --- | --- | --- |
-| **P0-1** | **manifest 的 stub 声明 slot 5–9 与 `VirtualConstants` 不一致**：常量说每 slot Standard 5 / SingleTop 2 / SingleTask 2，manifest 里 slot 5–9 只有 3 / 1 / 1 | `记录-20261212-stub池容量与task上限.md` §四 | `buildSlotMappings()` 给 slot 5–9 生成的 `Standard03/04`、`SingleTask01` 在 manifest 里不存在 → 启动新 task 抛 `ActivityNotFoundException`（比容量不足更隐蔽） |
+| **P0-1** | **manifest 的 stub 声明 slot 5–9 与 `VirtualConstants` 不一致**：常量说每 slot Standard 5 / SingleTop 2 / SingleTask 2，manifest 里 slot 5–9 只有 3 / 1 / 1 | `记录-20261212-stub池容量与task上限.md` §四 | `buildSlotMappings()` 给 slot 5–9 生成的 `Standard03/04`、`SingleTask01` 在 manifest 里不存在 → 启动新 task 抛 `ActivityNotFoundException` |
 
-> 当前**没有**其他 P0：CI 全绿（`module-test #180`、`build-container #257`），vc256 真机 bind 链六条契约全对、hook 计数与基线一致。
+> 当前**没有**其他 P0：CI 全绿；`ad79f66` 真机 A1/A3 已验证。
 
-### 0.2 要做（P1，重构主线）
+### 0.2 要做（P1）
 
-> ⚠ **2026-12-13 新增**：对抗能力的逐层盘点（已实现 / 不完善 / 待实现 / **Java 层开发与使用状态**）见
-> `../现状/质量/现状-对抗能力逐层盘点-20261213.md` —— 本节只列**任务**，那张表列**事实**。
 > **排序原则：先测量定方向 → 零风险小改 → 中等工程；Java 层（改返回值、零 native 痕迹）优先于 native。**
 
-### 0.2.1 测量与零风险小改（先做这批）
+### 0.2.1 立即可做（有实测依据、成本低）
 
-| # | 任务 | 层 | 说明 |
-| --- | --- | --- | --- |
-| **M-1** | **maps 探针先测**：新增 `ProbeMapsActivity`（只读），宿主 + 容器各跑一次 | 探针 | 输出总行数 / 含 `nextvm` 行数与样本 / 11 个可疑词命中 / 匿名可执行段 / so 列表。**改黑名单之前必须先有这份数字**（`计划-SDK行为测试靶.md` §七） |
-| **M-2** | **SDK 测试靶 B-1**：`sdktest` 模块集成 RootBeer + EmulatorDetector + Sentry(core)，先跑宿主校准 | Java | 把"容器像不像真机"变成可量化数字；宿主不 ok 就先记录，避免误判 |
-| **M-3** | **U1 maps 黑名单扩充**（按 M-1 的实测命中加词） | native | 极小：加字符串 |
-| **M-4** | **身份三小项**（U4/U5/U6）：`setSettingsOverride("android_id")` 接线；`handleGetSubscriberId` 继承宿主 MCC/MNC；IMEI 显式 `null` 不回落真机 | **Java** | 合计约 **11 行**，消掉"所有 guest 同一 androidId / 运营商矛盾 / IMEI 行为不可控" |
-| **M-5** | **H1 实验**：给 `libapminsighta.so` 加 patch 排除，看 deepseek 是否还崩 | native | 唯一能区分"我们 patch 的错"与"环境缺失"；1 次构建 |
+| # | 任务 | 层 | 依据 | 成本 |
+| --- | --- | --- | --- | --- |
+| **1** | **查 `appInfo.flags` 从 551042630 变 8388612**（疑似走了 `buildVirtualApplicationInfo`） | Java（代理） | 本轮 A1 后的新发现 | 小 |
+| **2** | **U4 `androidId` 接线**（每 guest 独立） | **Java** | Gaia 给 `57ba5cd4…`，我们仍等于宿主 | 小（1 行 + 落盘） |
+| **3** | **maps 探针（M-1）**：`ProbeMapsActivity` 只读测量 | 探针 | 设计就绪（`计划-SDK行为测试靶.md` §七） | 极小 |
+| **4** | **CI 门禁 G1/G2/G4**：`ref` 必填 / 白名单 / 产物名断言 | CI | `设计-分支治理与CI门禁-20261213.md` §三 | 小 |
+| **5** | **H1 实验**：给 `libapminsighta.so` 加 patch 排除 | native | 唯一能定 deepseek 崩因（`调研-20261213-Gaia容器技术与deepseek差异.md` §4.2） | 1 次构建 |
 
-### 0.2.2 重构主线（继续）
+### 0.2.2 需决策或中等成本
 
+| # | 任务 | 卡在哪 |
+| --- | --- | --- |
+| **6** | **A4 `dataDir.exists=false`** | 根因已定位（`getDataDir` 用 `shouldUseSyntheticMetadata`、`getFilesDir` 用 `shouldUseSyntheticContent`）；**改真路径会让 v147 的 MIME 回归** → 方向依赖 #7 |
+| **7** | **M2 调查**：Chromium 判 `file://` MIME 读哪个目录 | ⏸ **用户要求暂缓**；它决定"内容留沙箱 + MIME 正确"是否可行（即"其他 app 读不到"） |
+| **8** | **U5/U6**：运营商硬编码 `310/260` 改继承宿主；IMEI 显式 `null` | 无阻塞 |
+| **9** | **F6 `maxMemory`** 512MB vs 真机 256MB | 需查 largeHeap 来源 |
+| **10** | **U2 `dl_iterate_phdr` 过滤** | 需先验 K4（改名会不会破坏 tombstone 符号化） |
+| **11** | **U1 maps 黑名单扩充**（按 #3 的实测命中） | 依赖 #3 |
+| **12** | **SDK 测试靶 B-1**（`sdktest` + RootBeer/Emulator/Sentry） | 可做，但优先级低于 #1–#5 |
+| **13** | **Java 层身份骨架（C2/C3）**：`GuestProcessIdentity` + `identity.json` + `IDENTITY_GEN/SHOW/SET` | 纯 Java；让身份**可观测/可编辑/可审计**，为将来 A2 的权限表铺路（`设计-设备身份API接线骨架.md` §四/§五） |
 
+### 0.2.3 重构主线（与对抗无关，按原顺序）
+
+`7 张空表 S-1` → `P2-3 VirtualEngine 收口（import 57→≤40）` → `golden 废弃准备`。
+
+### 0.3 已降级 / 明确不做
+
+| 项 | 原因 |
+| --- | --- |
+| **A2 `PermissionManagerProxy`** | Gaia 同样 `checkSelf=-1 / pm.check=0` 且能把 deepseek 跑到登录页 → 不是阻塞项 |
+| **F1 `opPackageName`** | Gaia 也暴露容器包名 → 共性；改它可能让 AppOps 大面积拒绝 |
+| **D3（vsandbox 可被其他 app 读）** | 要解决就得回私有目录 → WebView 又读不到（除非 M2 有结论） |
+| **自研运行时 / 影子 CL / L4 以上隔离** | 已有实证与结构性矛盾（`设计-SDK拦截与自研native路线.md` §七） |
+
+### 0.4 三处待决策（恢复工作后先定）
+
+| # | 问题 | 建议 |
+| --- | --- | --- |
+| 1 | **M2 是否恢复**（A4 与"内容不外泄"的共同前置） | 恢复后先做，半天只读调查 |
+| 2 | **CI 门禁是否现在实施**（G1 `ref` 必填最有效） | 建议做 |
+| 3 | **H1 实验优先级**（deepseek 崩因） | 排在 #1–#2 之后 |
+
+---
 | 序 | 项 | 为什么是现在 | 判据 |
 | --- | --- | --- | --- |
 | **1** | **7 张空表收敛 S-1**：`SystemServiceProxyManager`(4 张) + `ContentResolverProxy`(3 张) 标 `@Deprecated`，四处 "never filled" 注释合并进镜像文档 | 这些表完全空，却逼着每个查表点写兜底分支、四处注释"发丧"、测试跑一条不可达的路（`现状-重复实现与双重真相-20261212.md` §二） | 零行为变化；`grep "never filled"` 只剩 1 处（文档里） |
@@ -48,7 +92,9 @@
 | **5** | ~~`BinderProxyManager.isVirtualPackage` 的 `@Deprecated` 指引修正~~ | ✅ **2026-12-12 已删除**（用户口径：那里在重构中完全废弃）：连同 `ContentResolverProxy.isVirtualPackage` + `BinderProxyManager.virtualApps`（删方法后只写不读的第 8 张表） | 0 调用者，静态检查通过 |
 | **6** | **golden 废弃准备** | P2-3 之后 bind 链结构冻结，才能把 golden 从"CI 门禁"降为"参考基线"，届时锁死的日志文本（`v142-redirect` / `v130-watchdog` / `v143-datadir`）才可改 | P2-3 完成 + golden 12/12 复核 |
 
-### 0.3 不紧迫（P2，记录在案）
+### 0.5 不紧迫（P2，记录在案）
+
+> 本表原编号沿用 2026-12-12；`#16 maps 对抗` 已拆入 §0.2.1（#3/#11/#5），`#17 身份骨架` 已升入 §0.2.2（#13）。
 
 | # | 项 | 为什么暂缓 |
 | --- | --- | --- |
@@ -63,15 +109,13 @@
 | **9** | **P4-2 / P4-3**（删旧路径 / stub 命名 KSP） | 收尾批次 |
 | **12** | **`FileManagerScreen.kt` 的 10 个 `components.*` import 改通配** | import 聚合评估里唯一值得做的一处（纯 UI 组合、无同名风险，省 9 行）；其余位置 import 多说明"职责宽"，见 `../现状/质量/现状-重复实现与双重真相-20261212.md` 附录二 |
 | **13** | **crash guard 补诊断**：`installMainLooperCrashGuard` 重抛前把 `类型 + message + 前 8 帧` 写进 breadcrumb | deepseek 崩溃只能从系统 crash buffer 反推；约 10 行、零行为变化（见 `../输出/记录/记录-20261212-deepseek启动崩溃采样.md` P-1） |
-| **16** | ~~maps 对抗~~ → **已拆入 §0.2.1 的 M-1/M-3/M-5**（先测再加词，M1 需验 K4） | 见 `../架构/架构-设备指纹检测面与容器对抗面.md` §八 |
-| **17** | **Java 层身份骨架（C2/C3）**：`GuestProcessIdentity` + `identity.json` + `IDENTITY_GEN/SHOW/SET` 三个 `CmdReceiver` 分支 | 纯 Java、约 60 行命令层 + 一个进程级单例；让身份**可观测/可编辑/可审计**，并为 `PermissionProxy` 铺路（见 `../设计/设计-设备身份API接线骨架.md`） |
-| **18** | **`PermissionProxy`（C1）**：拦 `checkSelfPermission`/`checkPermission`，按 `identity.json` 的 `permissions` 段返回 | 纯 Java 返回**，零 native 痕迹；让 guest 权限态与"真机用户已点允许"一致（`getLine1Number` 异常 vs 空串可辨）。见 `../现状/质量/现状-对抗能力逐层盘点-20261213.md` §五 C1 |
-| **10** | **P2-2 内部分工盘点**（`SystemServiceProxyManager` 3 374 行 / 10 handler） | **2026-12-12 从不紧急下调**：它的前提是 7 张空表先解，而空表卡在"设备伪装暂不实现"上；前提没到，盘点得不出结论。见 `../现状/质量/现状-计划删除但受阻清单-20261212.md` A-1/A-2 |
-| **11** | **B 类零调用保留项**的标注（`AntiDetectionEngine` / `IdentitySpoofingEngine` / `FileAccessInterceptor` / `ensureWebViewResources` / `ProcessLauncher` / `Diagnostics(Sink)`） | 加 `// 零调用但保留：<原因>` KDoc + 能 `internal` 就 `internal`；不删（删除会丢已调研的检测点清单与契约层） |
-| **14** | **`IdentitySpoofingEngine` 接线**（`ANDROID_ID` / `Build.*` / IMEI 伪装） | deepseek 崩溃的头号嫌疑：APMPlus 依赖设备标识，而该引擎**零调用**（`现状/README.md` 标 ❌）。属功能引入，排在重构收尾后第一功能批；先按记录里的 P-4 做判别实验 |
+| **18** | ~~`PermissionProxy`（C1）~~ → **已降级**（见 §0.3 A2） | Gaia 同样 `checkSelf=-1 / pm.check=0` 且能跑 deepseek → 不是阻塞项 |
+| **10** | **P2-2 内部分工盘点**（`SystemServiceProxyManager` 3 374 行 / 10 handler） | **2026-12-12 从不紧急下调**：前提是 7 张空表先解，而空表卡在"设备伪装暂不实现"上 |
+| **11** | **B 类零调用保留项**的标注（`AntiDetectionEngine` / `IdentitySpoofingEngine` / `FileAccessInterceptor` / `ensureWebViewResources` / `ProcessLauncher` / `Diagnostics(Sink)`） | 加 `// 零调用但保留：<原因>` KDoc + 能 `internal` 就 `internal`；不删 |
+| **14** | ~~`IdentitySpoofingEngine` 接线~~ → **已并入 §0.2.1 #2（U4 androidId）与 §0.2.2 #8（U5/U6）** | 原条目说的"头号嫌疑"已被 Gaia 对照削弱（Gaia 也没给 IMEI 却能跑） |
 | **15** | **deepseek 的多进程 bind 链验证** | 它是第一个真正 4 进程的 guest：3 个子进程各走了一次 `allocate`，但**没有子进程 breadcrumb** → 链路是否完整未知（`记录-20261212-deepseek启动崩溃采样.md` §四） |
 
-### 0.4 已完成（本轮，供对照）
+### 0.6 历史批次（已完成，供对照）
 
 | 批 | 提交 | 内容 |
 | --- | --- | --- |
@@ -81,6 +125,7 @@
 | R-4 | `9d3eb16` | `core:services` → `core:systemserviceproxy`（模块+包名+目录） |
 | 命名统一 | `4e8ac5e` | `pkg`/`guestPkg`/`hostPkg`/`vctx`/`instId` → 全称（13 文件 59 行） |
 | watchdog 抽取 | `1a88724` | `startWatchdog` → `diagnostics/MainThreadStallWatchdog.kt` |
+| **A1/A3** | `ad79f66` | `targetSdkVersion` 两条通道 + `getPackagesForUid` uid 映射（真机已验证） |
 | 真机验证 | — | vc256：六条契约全对、`applied=3 slots=29`、`hook-syms applied=12` 与基线一致 |
 
 ---

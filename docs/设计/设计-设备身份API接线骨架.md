@@ -322,3 +322,63 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | 仍崩在同一处 | 标识不是原因 → 回 `oz6.H0` 反查（baksmali / 与另一个容器对照） |
 
 批次 I 的价值不只是"补 API"，而是让这个判别实验成为可能（没有统一取值口径，就没有可对照的变量）。
+
+---
+
+## 十一、执行状态（2026-12-13，含 AOSP 核实与真机实测）
+
+> 本节吸收了原 `设计-Java层5个小调整-20261213.md` 的结论（该文档已归档到 `../archive/已并入-20261213/`）。
+> 执行顺序与判据见 §八；本节只记**已经验证过的结果**与**被 AOSP/实测改掉的判断**。
+
+### 11.1 五项的状态
+
+| # | 项 | 状态 | 实测/依据 |
+| --- | --- | --- | --- |
+| **A1** | `targetSdkVersion` 返回 0 | ✅ **已修并验证**（`ad79f66`） | 容器内 `pm.getPackageInfo#1.target=35`、`pm.getTargetSdkVersion=35`（原 0） |
+| **A3** | `getPackagesForUid(myUid)` 返回宿主包 | ✅ **已修并验证**（`ad79f66`） | 容器内 `proc.uidPackages=[com.sandbox.probe]`（原 `[com.nextvm.app]`） |
+| **A2** | 权限判定矛盾 | ⏸ **降级**（Gaia 同样 `checkSelf=-1 / pm.check=0`） | 见 §11.2 |
+| **A4** | `dataDir.exists=false` | ⚠️ **根因已定位，未修** | 见 §11.3 |
+| **A5** | `getOpPackageName()` 返回容器包 | ❌ **确认不改** | Gaia 也返回容器包名 → 共性；改它可能让 AppOps 大面积拒绝 |
+
+### 11.2 AOSP 核实改掉了两处判断（教训）
+
+抓了 Android 15 源码（`_ref/aosp/src/ContextImpl.java` 3 802 行、`ApplicationPackageManager.java` 4 169 行）：
+
+| AOSP 事实 | 影响 |
+| --- | --- |
+| `getOpPackageName()` = `mAttributionSource.getPackageName()` | 只 override 会造成"返回值是 guest、`AttributionSource` 仍是宿主"的内部不一致 |
+| **`pm.checkPermission` 走 `getSystemService(PermissionManager.class)` → `IPermissionManager`**（Android 14+ 新服务），**我们没代理** | F4 的根因是"少代理一个服务"；而 `handleCheckPermission` 里那段 auto-grant **对这条 API 是死代码** |
+| `getPackagesForUid` 只是 `mPM.getPackagesForUid` 的薄封装 | A3 只需在已有 `IPackageManager` 代理加 uid 分支 |
+| `getTargetSdkVersion(pkg)` 是**独立通道**（返回 `-1` 时框架抛 `NameNotFoundException`） | A1 要覆盖两条通道 |
+
+**教训（已写进 AGENTS 规则 25）**：不查 AOSP 就会把中型活当小型活做 —— A2 从"改一个 if 分支"变成"新增一个服务代理"。
+
+### 11.3 A4 的根因：两个判定函数不一致 + v147 的 MIME trade-off
+
+| 方法 | 判定函数 | 结果 |
+| --- | --- | --- |
+| `getFilesDir()` | `shouldUseSyntheticContent(pathFidelity, contentPathsUseReal=false)` | → **真路径**（`exists=true`） |
+| `getDataDir()` | `shouldUseSyntheticMetadata(pathFidelity, detachedAppInfoEnabled())` | → **合成路径**（`exists=false`） |
+
+**而 `getDataDir()` 返回合成是刻意的**（`VirtualContext.kt` L268-274 注释）：
+
+> v147：**这是 MIME 问题的关键点**。WebView 判断 `file://` 是否落在自己数据目录内用的是 `getDataDir()`。
+> 返回沙箱 `appDir` 时 → 「文件在 dataDir 内」→ 走特殊分支 → **`text/plain`**。
+
+⇒ **不能简单改成真路径**（会让 WebView MIME 问题回归）。正确方向：保持合成路径，让 native 把
+`/data/user/0/<guest>` 的 `stat` 翻译到真实沙箱根。`pattern_is_root_form`（`core/path_pattern.cpp:35`）理论上支持
+"带斜杠规则匹配无斜杠查询"，但实测 `exists=false` ⇒ 翻译链没覆盖 `stat`，**待查**。
+
+### 11.4 与 Gaia 的对照（决定"该不该修"的依据）
+
+| 项 | 我们（`ad79f66`） | Gaia | 结论 |
+| --- | --- | --- | --- |
+| `pm.getPackageInfo.target` | **35** ✅ | 35 | A1 修对了 |
+| `proc.uidPackages` | **`[com.sandbox.probe]`** ✅ | 同 | A3 修对了 |
+| `ctx.opPackageName` | `com.nextvm.app` | `com.app.hider.master.pro.cn` | **共性 → 不改** |
+| `perm.pmCheckSelf` / `checkSelf` | `0` / `-1` | `0` / `-1` | **共性 → A2 降级** |
+| `file.selfDataDir.exists` | **false** | **true** | **A4 是真差距** |
+| `dev.androidId` | 同宿主 | **独立 `57ba5cd4…`** | **U4 应接线** |
+| `dev.maxMemory` | **512MB** | 256MB（同真机） | F6 我们独有 |
+
+> 完整 20 项对照见 `../输出/记录/记录-20261213-Java层能力容器内外对比.md` §六。
