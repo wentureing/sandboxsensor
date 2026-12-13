@@ -53,6 +53,24 @@ git remote set-url origin https://github.com/wentureing/sandboxsensor.git
 2. 不通 → `.\tools/git/push-https.ps1` → 通就**用方法 2**
 3. 两者都不通 → 先修网络（本机代理 **`127.0.0.1:12450`**），再回到 1
 
+#### ★ 实测补充（2026-12-13）：`GIT_SSH` 不设**必失败**；失败**只切一次脚本，不要重试**
+
+同一 remote、同一分支，只差 `GIT_SSH`：
+
+| 配置 | `git push --dry-run origin main` |
+| --- | --- |
+| **不设** `GIT_SSH` | ❌ `Please make sure you have the correct access rights and the repository exists.` |
+| **设** `GIT_SSH='C:\Windows\System32\OpenSSH\ssh.exe'` | ✅ `Everything up-to-date` |
+
+> 注意顺序：**先设 `GIT_SSH` 再 push，且必须在同一条命令里**（每次 pwsh 都是新进程，上一轮的 `$env:` 不会保留）。
+
+两条硬规矩：
+
+1. **`GIT_SSH` 漏设的症状就是上面那条错** —— 不要把它当成"密钥没配好"或"网络坏了"，先检查这一条。
+2. **SSH 失败一次就切 `.\tools\git\push-https.ps1 -Branch main`，不要反复重试**。
+   本轮实测：SSH 连失败 2 次（含 `--no-verify` + 显式 URL 的写法），改用脚本**一次成功**（`4f60f06..552679a`）。
+   脚本结束会自动把 remote 恢复成 SSH URL（本轮推完 `git remote get-url origin` 仍是 SSH）。
+
 > **代理端口唯一口径：12450**（2026-11-30 用户要求）。`7897` **已彻底废弃**，任何脚本/文档
 > 里出现 `7897` 一律视为过时；`gh-api.mjs` / `gh-clean-release.mjs` / `fetch-aosp.mjs`
 > 默认值均为 12450，可用 `GH_PROXY_HOST` / `GH_PROXY_PORT` 覆盖。
