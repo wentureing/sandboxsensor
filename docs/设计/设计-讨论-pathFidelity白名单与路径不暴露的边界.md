@@ -42,7 +42,7 @@ fun setupPathFidelityRedirections(guestPackageName, instanceId, sandboxDataDir, 
 
 ## 二、更正：v147 的 MIME 问题**不是** pathFidelity 引发的
 
-**我上一份文档（`设计-guest包名路径欺骗机制pathFidelity.md`）第四节把它列为「全量启用的风险」，这是错的。**
+**我上一份文档（`设计-guest包名路径欺骗机制pathFidelity.md`，已归档到 `../archive/已并入-20261213/`）第四节把它列为「全量启用的风险」，这是错的。**
 
 ### 为什么错
 
