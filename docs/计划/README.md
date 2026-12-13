@@ -22,13 +22,26 @@
 
 ### 0.2 要做（P1，重构主线）
 
-> ⚠ **2026-12-13 新增**：对抗能力的逐层盘点（已实现 / 不完善 / 待实现）见
+> ⚠ **2026-12-13 新增**：对抗能力的逐层盘点（已实现 / 不完善 / 待实现 / **Java 层开发与使用状态**）见
 > `../现状/质量/现状-对抗能力逐层盘点-20261213.md` —— 本节只列**任务**，那张表列**事实**。
+> **排序原则：先测量定方向 → 零风险小改 → 中等工程；Java 层（改返回值、零 native 痕迹）优先于 native。**
+
+### 0.2.1 测量与零风险小改（先做这批）
+
+| # | 任务 | 层 | 说明 |
+| --- | --- | --- | --- |
+| **M-1** | **maps 探针先测**：新增 `ProbeMapsActivity`（只读），宿主 + 容器各跑一次 | 探针 | 输出总行数 / 含 `nextvm` 行数与样本 / 11 个可疑词命中 / 匿名可执行段 / so 列表。**改黑名单之前必须先有这份数字**（`计划-SDK行为测试靶.md` §七） |
+| **M-2** | **SDK 测试靶 B-1**：`sdktest` 模块集成 RootBeer + EmulatorDetector + Sentry(core)，先跑宿主校准 | Java | 把"容器像不像真机"变成可量化数字；宿主不 ok 就先记录，避免误判 |
+| **M-3** | **U1 maps 黑名单扩充**（按 M-1 的实测命中加词） | native | 极小：加字符串 |
+| **M-4** | **身份三小项**（U4/U5/U6）：`setSettingsOverride("android_id")` 接线；`handleGetSubscriberId` 继承宿主 MCC/MNC；IMEI 显式 `null` 不回落真机 | **Java** | 合计约 **11 行**，消掉"所有 guest 同一 androidId / 运营商矛盾 / IMEI 行为不可控" |
+| **M-5** | **H1 实验**：给 `libapminsighta.so` 加 patch 排除，看 deepseek 是否还崩 | native | 唯一能区分"我们 patch 的错"与"环境缺失"；1 次构建 |
+
+### 0.2.2 重构主线（继续）
+
 
 | 序 | 项 | 为什么是现在 | 判据 |
 | --- | --- | --- | --- |
-| **1** | **H1 实验（最高优先）**：给 `libapminsighta.so` 加 patch 排除，看 deepseek 是否还崩 | 唯一能区分「我们 patch 的错」与「环境缺失」的手段；1 次构建。见 `../输出/调研/调研-20261213-Gaia容器技术与deepseek差异.md` §4.2 |
-| **2** | **7 张空表收敛 S-1**：`SystemServiceProxyManager`(4 张) + `ContentResolverProxy`(3 张) 标 `@Deprecated`，四处 "never filled" 注释合并进镜像文档 | 这些表完全空，却逼着每个查表点写兜底分支、四处注释"发丧"、测试跑一条不可达的路（`现状-重复实现与双重真相-20261212.md` §二） | 零行为变化；`grep "never filled"` 只剩 1 处（文档里） |
+| **1** | **7 张空表收敛 S-1**：`SystemServiceProxyManager`(4 张) + `ContentResolverProxy`(3 张) 标 `@Deprecated`，四处 "never filled" 注释合并进镜像文档 | 这些表完全空，却逼着每个查表点写兜底分支、四处注释"发丧"、测试跑一条不可达的路（`现状-重复实现与双重真相-20261212.md` §二） | 零行为变化；`grep "never filled"` 只剩 1 处（文档里） |
 | **2** | ~~P2-2 内部分工盘点~~ → **改为不紧急（2026-12-12）** | 它的前提是 A-1/A-2（7 张空表）先解；而空表卡在"设备伪装暂不实现"上 —— 前提没到，盘点也没法定论 | 见 §0.3 第 10 项 |
 | **3** | **P2-3 门面收口**：`VirtualEngine` 项目内 import **57 → ≤40**（唯一超阈值文件），`initialize` CCN 17 / 176 行 | 门面 import 57 意味着它直接认识 57 个类型，是"职责没切干净"的硬信号 | 门面公开 ≤15；golden 12/12；import ≤40 |
 | **4** | ~~命名收尾 2 处~~ | ✅ **2026-12-12 已做**：`hostPkg`→`hostPackageName`（binder:636）、`val pkg`→`packageName`（VirtualEngine:1069/1098） | 约 10 行；`check-imports` + `kotlin-lint` 通过 |
@@ -50,9 +63,9 @@
 | **9** | **P4-2 / P4-3**（删旧路径 / stub 命名 KSP） | 收尾批次 |
 | **12** | **`FileManagerScreen.kt` 的 10 个 `components.*` import 改通配** | import 聚合评估里唯一值得做的一处（纯 UI 组合、无同名风险，省 9 行）；其余位置 import 多说明"职责宽"，见 `../现状/质量/现状-重复实现与双重真相-20261212.md` 附录二 |
 | **13** | **crash guard 补诊断**：`installMainLooperCrashGuard` 重抛前把 `类型 + message + 前 8 帧` 写进 breadcrumb | deepseek 崩溃只能从系统 crash buffer 反推；约 10 行、零行为变化（见 `../输出/记录/记录-20261212-deepseek启动崩溃采样.md` P-1） |
-| **17** | **身份三小项**（U4/U5/U6）：接 `setSettingsOverride("android_id")`；`handleGetSubscriberId` 改继承宿主 MCC/MNC；IMEI 显式返回 null 而非回落真机 | 三项都是小改动，消除"所有 guest 同一 androidId / 运营商矛盾 / IMEI 行为不可控"（见 `../现状/质量/现状-对抗能力逐层盘点-20261213.md` §三） |
-| **18** | **SDK 行为测试靶 B-1**：新建 `sdktest` 模块集成 RootBeer + EmulatorDetector + Sentry(core)，先跑宿主校准 | 把"容器像不像真机"变成可量化数字（见 `计划-SDK行为测试靶.md`） |
-| **16** | **maps 对抗提前做**（用户 2026-12-13 要求提前）：**M3 黑名单扩充**（`frida`/`magisk`/`zygisk`/`shamiko`/`riru`/`epic`/`pine`/`yuki`/`virtualapp`/`sandbox`/`libprobe`）+ **M1 `dl_iterate_phdr` 过滤**（现在 hook 了但只透传） | 两者都是小时级：M3 加字符串；M1 在 `hooked_dl_iterate_phdr` 回调里按 `dlpi_name` 过滤。`transform_maps_line` 已可用，无需重写（见 `../架构/架构-设备指纹检测面与容器对抗面.md` §八） |
+| **16** | ~~maps 对抗~~ → **已拆入 §0.2.1 的 M-1/M-3/M-5**（先测再加词，M1 需验 K4） | 见 `../架构/架构-设备指纹检测面与容器对抗面.md` §八 |
+| **17** | **Java 层身份骨架（C2/C3）**：`GuestProcessIdentity` + `identity.json` + `IDENTITY_GEN/SHOW/SET` 三个 `CmdReceiver` 分支 | 纯 Java、约 60 行命令层 + 一个进程级单例；让身份**可观测/可编辑/可审计**，并为 `PermissionProxy` 铺路（见 `../设计/设计-设备身份API接线骨架.md`） |
+| **18** | **`PermissionProxy`（C1）**：拦 `checkSelfPermission`/`checkPermission`，按 `identity.json` 的 `permissions` 段返回 | 纯 Java 返回**，零 native 痕迹；让 guest 权限态与"真机用户已点允许"一致（`getLine1Number` 异常 vs 空串可辨）。见 `../现状/质量/现状-对抗能力逐层盘点-20261213.md` §五 C1 |
 | **10** | **P2-2 内部分工盘点**（`SystemServiceProxyManager` 3 374 行 / 10 handler） | **2026-12-12 从不紧急下调**：它的前提是 7 张空表先解，而空表卡在"设备伪装暂不实现"上；前提没到，盘点得不出结论。见 `../现状/质量/现状-计划删除但受阻清单-20261212.md` A-1/A-2 |
 | **11** | **B 类零调用保留项**的标注（`AntiDetectionEngine` / `IdentitySpoofingEngine` / `FileAccessInterceptor` / `ensureWebViewResources` / `ProcessLauncher` / `Diagnostics(Sink)`） | 加 `// 零调用但保留：<原因>` KDoc + 能 `internal` 就 `internal`；不删（删除会丢已调研的检测点清单与契约层） |
 | **14** | **`IdentitySpoofingEngine` 接线**（`ANDROID_ID` / `Build.*` / IMEI 伪装） | deepseek 崩溃的头号嫌疑：APMPlus 依赖设备标识，而该引擎**零调用**（`现状/README.md` 标 ❌）。属功能引入，排在重构收尾后第一功能批；先按记录里的 P-4 做判别实验 |
