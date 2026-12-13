@@ -198,7 +198,7 @@ public class ProbeIdentityActivity extends Activity {
         } catch (Throwable t) {
             emit("secure.ANDROID_ID=EX:" + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
-        emitSetting("secure.BLUETOOTH_ADDRESS", Settings.Secure.BLUETOOTH_ADDRESS);
+        emitSetting("secure.bluetooth_address", "bluetooth_address");
         emitSetting("secure.ANDROID_ID_raw_key", "android_id");
         emitSettingGlobal("global.DEVICE_NAME", Settings.Global.DEVICE_NAME);
         emitSettingGlobal("global.ADB_ENABLED", Settings.Global.ADB_ENABLED);
@@ -365,8 +365,6 @@ public class ProbeIdentityActivity extends Activity {
             emit(key + "=EX:" + t.getClass().getSimpleName() + (msg == null ? "" : ": " + msg));
         }
     }
-
-    private final List<String> recentLines = new ArrayList<>();
 
     private void emit(String line) {
         String tagged = "  " + line;
