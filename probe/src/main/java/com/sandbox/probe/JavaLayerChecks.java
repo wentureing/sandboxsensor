@@ -307,7 +307,8 @@ public final class JavaLayerChecks {
 
     private static void emit(String line) {
         LINES.add(line);
-        Log.i(TAG, line);
+        // W 级：实测该 uid 下 I 级日志被 ROM 完全吞掉（文件 86 行、logcat 0 条）。
+        Log.w(TAG, line);
         try {
             if (out != null) {
                 out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
@@ -323,13 +324,13 @@ public final class JavaLayerChecks {
         StringBuilder sb = new StringBuilder();
         for (String line : LINES) {
             if (sb.length() > 0 && sb.length() + line.length() + 1 > REPLAY_CHUNK) {
-                Log.i(TAG, "R| " + sb);
+                Log.w(TAG, "R| " + sb);
                 sb.setLength(0);
             }
             if (sb.length() > 0) sb.append(';');
             sb.append(line);
         }
-        if (sb.length() > 0) Log.i(TAG, "R| " + sb);
+        if (sb.length() > 0) Log.w(TAG, "R| " + sb);
     }
 
     private static void close() {
