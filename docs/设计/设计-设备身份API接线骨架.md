@@ -109,25 +109,60 @@ return "${mcc}${mnc}${generateConsistentDigits(profile?.serial ?: "default", 10)
 | `macAddress` | derive（`02:` 本地管理位） | host | Android 6+ 宿主读到的是 `02:00:00:00:00:00` |
 | `serial` | derive（若宿主可读则 inherit） | — | Android 10+ 宿主读不到 |
 
-### 3.2 IMEI 的三档模式（讨论结论）
+### 3.2 IMEI：**默认不伪装**（2026-12-12 查规范后修正）
 
-> **伪装的目的不是"给个非空值"，而是"让 guest 看到的世界与它所认为的那台设备自洽"。**
+#### 规范（[ETSI TS 123 003 §6.2.1](https://www.etsi.org/deliver/etsi_ts/123000_123099/123003/16.11.00_60/ts_123003v161100p.pdf)、3GPP TS 23.003）
 
-| 规则 | 内容 | 理由 |
+```text
+IMEI(15) = TAC(8) + SNR(6) + 校验位(1, Luhn)
+TAC = Type Allocation Code，前 2 位是 RBI（Reporting Body Identifier）
+（2004 年前是 TAC(6) + FAC(2)；现在 FAC 并入 TAC，所以取前 8 位）
+```
+
+- 校验位算法：ETSI 附录 A（Luhn），**容器里已有 `luhnCheckDigit`**
+- TAC 与机型绑定：可用 TAC 库反查品牌/型号（见 3.2.3）
+
+#### 关键限制：Android 10+ 对**所有 app** 关闭了设备标识
+
+[AOSP「Immutable device IDs」](https://source.android.google.cn/docs/core/permissions/immutable-device-ids) 与
+[「Device identifiers」](https://source.android.com/docs/core/connect/device-identifiers) 明确：
+
+| 事实 | 原文/含义 |
+| --- | --- |
+| 受保护对象 | `IMEI`/`MEID`、`IMSI`、SIM、build serial → 全部改由 **`READ_PRIVILEGED_PHONE_STATE`** 保护 |
+| 能访问者 | 仅**平台签名 app**、**特权系统 app**（以及设备/配置所有者、carrier privileges） |
+| **与 targetSdk 无关** | 「Device IDs are restricted on **all Android 10 devices**, even if apps **target Android 9 or lower**」 |
+| 普通 app 的表现 | 调 `getImei()` 等 → **抛 `SecurityException`**（或返回 null） |
+
+⇒ **目标设备是 Android 15，所以 guest 里任何普通 app「拿不到 IMEI」就是真机行为。**
+
+#### 由此推翻我上一版的建议（v2 §3.2 的 `inherit` 默认）
+
+> **伪装 IMEI 会让容器"比真机更能拿到值" —— 这本身就是最强的虚拟化信号。**
+
+所以四档模式改为：
+
+| 模式 | 取值 | 何时用 |
 | --- | --- | --- |
-| **R1 API 可见性优先** | guest `targetSdk >= 29` 且无特权时，真机上 `getImei()` 本来就返回 **null 或抛 SecurityException** → 容器应**同样**返回 null/抛（`mode=null`） | 编值会造出"本不该有值的设备有值"这一**新增异常信号**，比返回 null 更危险 |
-| **R2 TAC 一致性** | 一旦给值，**前 8 位必须继承宿主 TAC**（机型段），只改序列号 + 重算 Luhn | 指纹 SDK 会查 TAC 库；随机 TAC 与 `Build.MODEL` 不符 = 直接穿帮 |
-| **R3 MCC/MNC 一致性** | IMSI 的 MCC/MNC 继承宿主（或配置），MSIN 按 instanceId 派生 | 现状 `310/260` 配中国机型矛盾；`"default"` 让所有 guest IMSI 相同 |
+| **`null`（默认）** | 返回 null / 抛 `SecurityException`（按方法语义） | **Android 10+ 全部场景** —— 与真机一致 |
+| `inherit` | 宿主真值（需特权；容器作为普通 app 也拿不到） | 只在容器**确实**能读到真值时（例如你把值手工写进 `identity.json`）才有意义 |
+| `derive-tac` | TAC(8, 来自机型库或宿主) + 派生 SNR(6) + Luhn(1) | 只有**伪装成 Android 9 及以下**的设备时才有意义（那还要同时改 `Build.VERSION.SDK_INT`，风险大） |
+| `derive` | 全派生 | 同上，最后手段 |
 
-| 模式 | IMEI 取值 | 什么时候用 |
+**结论**：当前阶段 `telephony` 的目标不是"给值"，而是**"保证与真机一样拿不到"**：
+- 现状 `handleGetImei` 的 `?: invokeOriginalOf(...)` 在 Android 10+ 会让原始调用抛 `SecurityException` —— **行为恰好正确**，但**不可控**（依赖宿主权限）
+- 改造后应显式返回 null / 抛同样的异常，并记一行日志（`mode=null reason=api29-lock`）
+
+#### 3.2.3 TAC 库（若将来真要 `derive-tac`）
+
+| 来源 | 获取方式 | 说明 |
 | --- | --- | --- |
-| **`inherit`（默认）** | 宿主真值（用户 `--es imei` 提供或容器可读） | 单实例；零穿帮面 |
-| **`derive-tac`** | 宿主 TAC（前 8）+ 派生序列号（6）+ Luhn（1） | **多实例并行**：每个 guest 不同，但机型自洽 |
-| **`derive`** | 完全派生 | 拿不到宿主 TAC 时的最后手段（有穿帮风险） |
-| **`null`** | 返回 null / 抛 SecurityException | guest targetSdk ≥ 29（与真机一致） |
+| **GSMA TAD**（官方） | 仅 GSMA 成员/授权组织 | 30 万+ TAC，每日更新 |
+| **HiCellTek API** | REST `https://imei.hicelltek.com/api`（`/v1/tac/lookup`、`/v1/tac/batch`）；有现成 Python 客户端 [`hicelltek-tac`](https://pypi.org/project/hicelltek-tac/1.0.0/) | 免依赖客户端，可查 brand/model/chipset |
+| 开源 TAC CSV | GitHub 上多个 TAC 数据库导出（离线 csv） | 免费、可离线；时效性略差 |
 
-**"如果 SDK 不校验，还要不要伪装"**：不校验时伪装成本≈0、收益=多开去关联；
-但只跑一个实例且读得到真值时，**继承真值风险最低**。所以由"并发实例数 + targetSdk"决定，不拍脑袋。
+用途：从 `Build.MODEL` 反查 TAC → 构造"机型自洽"的 IMEI（仅 `derive-tac` 模式需要）。
+**注意**：这条路的前提是"要伪装成老设备"，而当前不打算改 `SDK_INT`，所以**暂不引入**。
 
 ---
 
@@ -245,11 +280,13 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 
 **判据**：探针值与文件一致；**deepseek 是否还崩**（判别实验，见 §十）。
 
-### 批次 III：② Telephony（默认**关**，只观测）
+### 批次 III：② Telephony（默认 **`null` 模式**，只保证"与真机一致"）
 
-1. handler 改成从 `GuestProcessIdentity` 取值；**同时按 R1 处理 targetSdk**
-2. 顺手修掉 `310/260` 硬编码（改继承宿主 MCC/MNC）
+1. handler 显式返回 null / 抛 `SecurityException`（按方法语义），并记 `mode=null reason=api29-lock`
+2. 顺手修掉 `310/260` 硬编码（保留，但只在 `mode!=null` 时生效）
 3. 开关关闭时**返回原值 + 打日志**（先证明链路被调用）
+
+**判据**：guest 侧 `getImei()` 的表现与真机一致（探针 `ProbeIdentityActivity` 的 `before-grant` 结果可直接对照）。
 
 ### 批次 IV：③ Build 字段（默认**关**）
 
@@ -270,7 +307,8 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | 4 | `IdentitySpoofingEngine`（805 行）拆还是留 | ⏳ **待定**：建议拆成 `core:model` 的纯 deriver + 执行层 |
 | 5 | IMEI/IMSI 脱敏 | ✅ 已定：前 4 + 后 2 |
 | 6 | `androidId` 默认模式 | ✅ 已定：**derive 默认，允许 host** |
-| 7 | **IMEI 默认模式** | ⏳ **待定**：`inherit`（单实例）/ `derive-tac`（多实例）/ `null`（targetSdk≥29）；建议默认按 R1 自动切换 |
+| 7 | **IMEI 默认模式** | ✅ **已定（查规范后修正）：默认 `null`** —— Android 10+ 对所有 app（含 targetSdk<29）都限制设备标识，伪装 IMEI 会让容器"比真机更能拿到值"，这本身是最强的虚拟化信号（[AOSP immutable device IDs](https://source.android.google.cn/docs/core/permissions/immutable-device-ids)） |
+| 8 | 是否引入 TAC 库（GSMA TAD / HiCellTek / 开源 csv） | ⏳ **暂不引入**：只有"伪装成 Android 9 及以下"才需要 TAC 构造，而当前不改 `SDK_INT` |
 
 ---
 
