@@ -19,19 +19,14 @@ import java.util.List;
  */
 public final class WvDataAreaExperiment {
 
-    /** 输出口。 */
-    public interface Sink {
-        void onLine(String line);
-    }
-
     private static final String HTML = "<html><body><h1>E2</h1></body></html>";
 
     private final Context ctx;
-    private final Sink sink;
+    private final WvRunner.Sink sink;
     private final List<String> paths = new ArrayList<>();
     private int index = 0;
 
-    public WvDataAreaExperiment(Context ctx, Sink sink) {
+    public WvDataAreaExperiment(Context ctx, WvRunner.Sink sink) {
         this.ctx = ctx;
         this.sink = sink;
         String host = "com.nextvm.app";

@@ -12,8 +12,11 @@
 
 | 签名 | 作用 |
 | --- | --- |
-| `WvDataAreaExperiment(Context, Sink)` | 构造；路径表在构造时固定（7 条） |
+| `WvDataAreaExperiment(Context, WvRunner.Sink)` | 构造；路径表在构造时固定（7 条） |
 | `run(WebView)` | 逐条写文件 + 加载 + 记录（异步串行，走 `onReceiveValue` 回调） |
+
+> **Sink 统一用 `WvRunner.Sink`**（2026-12-14 修正：此前 `WvDataAreaExperiment` 自己定义了一个同名
+> `Sink` 接口，导致 `WebViewProbeActivity:418` 传 `WvRunner.Sink` 时编译失败 —— 已删除重复定义）。
 
 路径表（7 条）：
 

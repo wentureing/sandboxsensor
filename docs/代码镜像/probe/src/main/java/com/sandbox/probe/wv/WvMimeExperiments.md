@@ -13,7 +13,9 @@
 | 签名 | 作用 |
 | --- | --- |
 | `loadAndReadMime(WebView, String url, ValueCallback<String>)` | 设 `WebViewClient` → `loadUrl` → `onPageFinished` 里 `evaluateJavascript` 读 `contentType|bodyLen` |
-| `runSandbox(WebView, File, Sink)` | **W2**：真实沙箱路径（`getFilesDir()` 下）→ 输出 `W2 url=…` / `W2 result=…` |
+| `runSandbox(WebView, File, WvRunner.Sink)` | **W2**：真实沙箱路径（`getFilesDir()` 下）→ 输出 `W2 url=…` / `W2 result=…` |
+
+> **Sink 统一用 `WvRunner.Sink`**（2026-12-14 修正：原来自己定义了 `Sink` 接口，已删除）。
 
 - JS 口径：`document.contentType + '|' + document.body.innerText.length`（与既有 W 系列一致）。
 

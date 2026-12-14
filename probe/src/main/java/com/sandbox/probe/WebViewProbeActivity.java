@@ -249,6 +249,8 @@ public class WebViewProbeActivity extends Activity {
     // ---------------------------------------------------------------- 主流程（主线程）
 
     private void runAll(LinearLayout root) {
+        // 0) 容器版本（结果依赖容器实现了哪些 hook，必须与版本绑定，不能写死预期）
+        probeContainerVersion();
         // 0) 静态检查：Context / Assets / MIME 表
         // 1) 先做不依赖 WebView 的静态检查
         probeMimeTables();
@@ -1191,6 +1193,25 @@ public class WebViewProbeActivity extends Activity {
      * 若 W36 显示 url startsWith(dataDir)=true，则「改 dataDir」这条修法有依据：
      * URL 仍是真实路径 -> 读取不受影响；只是不再落在 dataDir 下 -> 走标准分支。
      */
+    /**
+     * 记录容器版本 —— WebView 测试结果与"容器实现了哪些 hook"强相关，必须绑定版本，不能写死预期。
+     */
+    private void probeContainerVersion() {
+        String name = "com.nextvm.app";
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(name, 0);
+            rec("CTX container=" + name + " versionName=" + pi.versionName + " versionCode=" + pi.versionCode);
+        } catch (Throwable t) {
+            rec("CTX container version unavailable (" + name + "): " + t.getClass().getSimpleName());
+        }
+        try {
+            android.content.pm.PackageInfo own = getPackageManager().getPackageInfo(getPackageName(), 0);
+            rec("CTX probe versionName=" + own.versionName + " versionCode=" + own.versionCode);
+        } catch (Throwable t) {
+            rec("CTX probe version unavailable: " + t.getClass().getSimpleName());
+        }
+    }
+
     /**
      * E1（2026-12-13）：realpath 判定 —— 已迁入 {@code wv/WvRealpathExperiment}（本方法保留作旧入口，慢慢废除）。
      */

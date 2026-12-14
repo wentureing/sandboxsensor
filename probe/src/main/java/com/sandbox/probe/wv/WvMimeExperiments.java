@@ -12,11 +12,6 @@ import android.webkit.WebViewClient;
  */
 public final class WvMimeExperiments {
 
-    /** 输出口。 */
-    public interface Sink {
-        void onLine(String line);
-    }
-
     /** 读 contentType 与 body 长度用的 JS（与既有 W 系列同一口径）。 */
     private static final String JS_PROBE =
             "(function(){try{return document.contentType+'|'+(document.body?document.body.innerText.length:-1);}catch(e){return 'JSERR|'+e;}})()";
@@ -41,7 +36,7 @@ public final class WvMimeExperiments {
     }
 
     /** W2：真实沙箱路径（getFilesDir() 下的文件）→ 期望 text/html，实测多为 text/plain。 */
-    public static void runSandbox(final WebView wv, final java.io.File file, final Sink sink) {
+    public static void runSandbox(final WebView wv, final java.io.File file, final WvRunner.Sink sink) {
         if (file == null) {
             sink.onLine("W2 skip: no file");
             return;
