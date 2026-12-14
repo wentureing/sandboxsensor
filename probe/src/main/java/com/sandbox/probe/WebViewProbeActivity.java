@@ -342,7 +342,7 @@ public class WebViewProbeActivity extends Activity {
         final File fExtNoPkg = prepAt("/storage/emulated/0/vsandbox/wvprobe_ext_nopkg.html");
         // 2026-11-27 三段式：① 发起路径 = 合成（guest 形状）路径 —— 检验第②段（容器翻译）在 file:// 上是否有效
         // 注意：guest 视角写这里 = 容器把它翻译到沙箱；Chromium 读它时不经容器 hook ⇒ 预期读不到
-        final File fSynthPath = prepAt("/data/user/0/com.sandbox.probe/files/wvprobe_synth.html");
+        final File fSynthPath = prepSyntheticDataDirFile();
         // ① 发起路径 = 真实路径 + **guest 包名** —— 检验嗅探是否只针对宿主包名
         final File fGuestPkg = prepAt("/storage/emulated/0/vsandbox/com.sandbox.probe/wvprobe_gp.html");
         // W-big（2026-11-28）：真实路径 + 8MB 大文件 —— 读取成功且耗时，宿主可用 /proc/<pid>/fd
@@ -526,6 +526,36 @@ public class WebViewProbeActivity extends Activity {
         } catch (Throwable t) {
             rec("PREP " + absPath + " FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
+        return f;
+    }
+
+    /**
+     * W40：合成 dataDir 下的文件 —— 初始化阶段先建好再检查（不等 WebView 读时才发现不存在）。
+     * 这是「guest 自己拼路径」场景的判据：getDataDir() 合成 → 拼 files/wvprobe_synth.html → 写入/存在性。
+     */
+    private File prepSyntheticDataDirFile() {
+        File f = null;
+        try {
+            File dd = getDataDir();
+            rec("W40 getDataDir = " + dd.getAbsolutePath() + " exists=" + dd.exists());
+            File files = new File(dd, "files");
+            boolean mk = files.mkdirs();
+            rec("W40 mkdirs(" + files.getAbsolutePath() + ") = " + mk + " exists=" + files.exists());
+            f = new File(files, "wvprobe_synth.html");
+            FileOutputStream o = new FileOutputStream(f, false);
+            o.write(HTML_BODY.getBytes("UTF-8"));
+            o.close();
+            rec("W40 write OK exists=" + f.exists() + " len=" + f.length());
+            try {
+                rec("W40 canonical = " + f.getCanonicalPath());
+            } catch (Throwable t) {
+                rec("W40 canonical FAIL: " + t.getClass().getSimpleName());
+            }
+        } catch (Throwable t) {
+            rec("W40 FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        if (f == null) f = new File(getDataDir(), "files/wvprobe_synth.html");
+        rec("W40 exists(final) = " + f.exists() + " path=" + f.getAbsolutePath());
         return f;
     }
 
