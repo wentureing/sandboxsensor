@@ -3,11 +3,11 @@
 > ⚠️ **本文 2026-11-27 复核，此后容器经历 P1–P4 大规模重构**（`InstanceRuntimeRegistry` 成为唯一真相、
 > `SlotLeaseRegistry` 删除、6 个职责类拆出）。引用本文结论前，先对照 `册-进程与slot.md` §零（当前实现结构）。
 
-- **时效**：2026-11-27 复核。触发复核：① CI job/门禁调整 ② 新增测试层（host/instrumentation）③ 签名或缓存策略变化
+- **时效**：2026-11-27 复核；**2026-12-14 更新**（新增 `native-syntax.yml` 语法门 + 并发口径改为"不取消、可多版本并行"）。触发复核：① CI job/门禁调整 ② 新增测试层（host/instrumentation）③ 签名或缓存策略变化
 - **可信度**：A=实测（CI run）/ B=代码级
 - **替代**：集中 `计划-CI并行与耗时优化.md`、`计划-黄金测试与覆盖率提升.md`、`设计/设计-拆分标准流程.md`、
   `设计/设计-重构行为等价性验证.md`、`设计/设计-调试插桩开销评估.md`、`设计/设计-技术路线对比.md`（测试部分）的结论；原文保留
-- 一句话：**门禁 = 毫秒级静态 → module-test（含 host C++ 与 compile-app）→ container-build → 真机 5 项**；CI **只能手动 dispatch，一次一个**
+- 一句话（2026-12-14）：**门禁 = 毫秒级静态 → `native-syntax`（NDK 全量 `-fsyntax-only`，<1 分钟）→ `container-build`；按需 `module-test`（host C++ 向量 + Gradle matrix + compile-app）→ 真机探针**；CI **仍只有手动 `workflow_dispatch`**，但 2026-12-14 起**多次 dispatch 互不取消、可多版本并行**
 
 ---
 
@@ -34,6 +34,7 @@
 | **T2/T3** | `module-test.yml`（matrix：common/hook/sandbox/virtualization + `compile-app` + `cpp-core-test`） | 绿 + `tests>0`（假绿守卫） |
 | **T4 真机** | 能力清单至少 5 项（探针 diag / stackdump / 宿主写入 / 豁免名单 / breadcrumb 尾部） | 全过 |
 | 容器编译 | `container-build.yml` | 绿（native/CMake 门禁） |
+| **语法门**（2026-12-14 新增） | `native-syntax.yml`（NDK `aarch64-linux-android26-clang++ -std=c++17 -fsyntax-only` 全量 `core/hook/src/main/cpp/**/*.cpp`，48–50 个） | 全过（缓存命中 <1 分钟）→ **再 dispatch `container-build`**；本地等价：`node tools/lint/check-cpp-includes.mjs`（引号 include + CMake 覆盖） |
 
 ### 2.1 golden 契约检查（2026-12-10 新增）
 
@@ -67,8 +68,9 @@
 
 | 规则 | 内容 |
 | --- | --- |
-| **手动 dispatch** | 两个编译 workflow **只有** `workflow_dispatch`；`push` 不触发任何编译 |
-| **一次一个** | 同一时刻只跑一个编译 CI；同 workflow 不许两个 run |
+| **手动 dispatch** | 四个 workflow（`container-build` / `probe-build` / `module-test` / `native-syntax`）**只有** `workflow_dispatch`；`push` 不触发任何编译 |
+| **可并行（2026-12-14 改）** | `concurrency.group` 纳入 `${{ github.run_id }}` + `cancel-in-progress: false` ⇒ **多次 dispatch 互不取消、不排队**（旧行为 `cancel-in-progress: true` 曾让 #266 被 #267 取消）；仍要求**显式**指定 workflow |
+| **先测后编** | 容器改动：`push` → `native-syntax.yml` 绿 → `container-build.yml`（容器编译跑在"已被测试 CI 证明的小版本"上，允许小版本滞后交替） |
 | **显式指定** | 触发时必须说清是 `probe-build.yml` 还是 `container-build.yml` |
 | **不等结果** | 触发后继续下一步，稍后单独查（容器 3–5 分钟、探针 2–3 分钟）；**结果没全也可看已有部分** |
 | **假绿守卫** | 每个 matrix job 校验 `tests > 0`；`compile-app` job 只编 `:app`（带全部 `:feature:*`）防类型错误漏到 container-build |

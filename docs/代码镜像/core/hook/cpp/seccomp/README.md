@@ -1,4 +1,8 @@
-# seccomp 诊断子系统（`native-hook.cpp` 的 seccomp 段）—— 镜像文档
+# seccomp 子系统 —— 镜像文档（总览；2026-12-14 已拆成三级目录）
+
+> **2026-12-14 更新**：seccomp 已不在 `native-hook.cpp`。现位于 `seccomp/{filter,handler,arm,segvw,notify}/`（11 个文件）
+> + `seccomp/seccomp_core.cpp`（宏与 `nv_seccomp_svc` asm）+ `seccomp_internal.h`。
+> 逐文件文档见同目录下各 `.md`；拆分总览见 `../README.md`。以下内容保留为 seccomp 的设计说明。
 
 > **2026-12-10 核对**：仓库里**没有** `seccomp.cpp` / `seccomp.h`；seccomp 相关实现全部在
 > **`core/hook/src/main/cpp/native-hook.cpp`**（`grep seccomp` 首处约 L170）。
