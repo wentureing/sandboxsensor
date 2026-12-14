@@ -206,12 +206,12 @@ public class WebViewProbeActivity extends Activity {
             }
         }
         outInfo = sb.toString();
-        Log.i(TAG, outInfo.replace("\n", " | "));
+        Log.w(TAG, outInfo.replace("\n", " | "));
     }
 
     private synchronized void rec(String s) {
         lines.add(s);
-        Log.i(TAG, s);
+        Log.w(TAG, s);
         if (!outputsInitialized) {
             outputsInitialized = true;
             try {
@@ -448,11 +448,11 @@ public class WebViewProbeActivity extends Activity {
         synchronized (this) {
             snapshot = new ArrayList<>(lines);
         }
-        Log.i(TAG, "===== WVP REPORT BEGIN (" + snapshot.size() + " lines) =====");
+        Log.w(TAG, "===== WVP REPORT BEGIN (" + snapshot.size() + " lines) =====");
         for (String l : snapshot) {
-            Log.i(TAG, "R| " + l);
+            Log.w(TAG, "R| " + l);
         }
-        Log.i(TAG, "===== WVP REPORT END =====");
+        Log.w(TAG, "===== WVP REPORT END =====");
     }
 
     private File prepareFile(String name, String body) {
