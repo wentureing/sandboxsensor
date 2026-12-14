@@ -454,6 +454,14 @@ git -C _ref/ShitJumpingVM diff --stat >> docs/输出/变更/<date>-<task>.actual
 > 实测依据：`#266` 被 `#267` 取消（同 ref 同 group + cancel-in-progress: true）。
 > 仍只有 `workflow_dispatch`，无任何 `push` 自动触发。
 
+> **2026-12-14 补充（语法门流程：测试先于容器编译）**：用户要求「容器编译前先用测试 CI 发现语法错误」。
+> - 新增 **`native-syntax.yml`**（workflow_dispatch，最轻）：NDK `clang++ -fsyntax-only` 检查
+>   `core/hook/src/main/cpp` 下**全部** `.cpp`（缓存命中 <1 分钟）。
+> - 节奏：**push → dispatch `native-syntax.yml` → 绿后再 dispatch `container-build.yml`**；
+>   允许「最新 commit 是刚 dispatch 的测试 CI、容器编译 CI 跑前一个已被测试证明的小版本」交替推进。
+> - 命令：`node tools/release/gh-api.mjs --dispatch native-syntax.yml main ref=exp/webview-observe`
+> - `module-test.yml`（`cpp-core-test` host 向量测试 / Gradle matrix / compile-app）仍按需 dispatch。
+
 ### 为什么去掉自动触发
 
 `push` 的 `paths` 是按「变更集里有没有这些文件」判断的。一次 push 同时改了

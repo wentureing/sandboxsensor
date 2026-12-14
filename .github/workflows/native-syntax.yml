@@ -1,0 +1,106 @@
+name: native-syntax
+
+# native 全量语法检查（NDK clang++ -fsyntax-only）——「容器编译前的语法门」。
+#
+# 2026-12-14 用户要求：容器编译前先用测试 CI 发现语法错误。
+# 为什么单独一个 workflow（不放进 module-test）：
+#   module-test 里有 Gradle matrix / compile-app / fast-checks，跑一次 ≥3 分钟；
+#   本 workflow 只做「checkout + 取 NDK（缓存）+ clang -fsyntax-only 全部 .cpp」，
+#   缓存命中时 <1 分钟出结果 —— 满足「测试先于容器编译一个小版本」的节奏：
+#     1) 改完容器代码 → push
+#     2) dispatch native-syntax.yml（快；语法门）
+#     3) 绿了再 dispatch container-build.yml（它验证的 commit 已被测试 CI 证明）
+#
+# 触发：只有 workflow_dispatch（显式触发；无 push）。
+#   node tools/release/gh-api.mjs --dispatch native-syntax.yml main ref=exp/webview-observe
+#
+# 覆盖：core/hook/src/main/cpp 下全部 .cpp（native-hook.cpp / hooks / install / seccomp / ...）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: '容器源码仓库'
+        default: 'wentureing/ShitJumpingVM'
+      ref:
+        description: '分支 / tag / SHA'
+        default: 'main'
+
+permissions:
+  contents: read
+
+concurrency:
+  # 与其它 workflow 一致（2026-12-14）：每次 dispatch 独立成组，不取消、不排队
+  group: native-syntax-${{ github.ref }}-${{ inputs.ref || 'main' }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
+  ANDROID_HOME: ${{ github.workspace }}/.android-sdk
+  SDK_PLATFORM: 'android-35'
+  BUILD_TOOLS: '35.0.0'
+  NDK_VERSION: '27.1.12297006'
+  CMAKE_VERSION: '3.22.1'
+  CACHE_EPOCH: 'v2'
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout container source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo || 'wentureing/ShitJumpingVM' }}
+          ref: ${{ inputs.ref || 'main' }}
+          path: container
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Cache Android SDK (shared with container build)
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: .android-sdk
+          key: sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-${{ env.CACHE_EPOCH }}
+          restore-keys: |
+            sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-
+
+      - name: Install Android SDK components (NDK only on miss)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDKMAN="$(ls -1 /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)"
+          if [ -z "${SDKMAN:-}" ] || [ ! -x "${SDKMAN}" ]; then
+            SDKMAN="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "${SDKMAN:-}" ]; then
+            echo "::error::sdkmanager not found on runner"; exit 1
+          fi
+          mkdir -p "$ANDROID_SDK_ROOT"
+          yes | "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --install \
+            "platforms;${SDK_PLATFORM}" \
+            "build-tools;${BUILD_TOOLS}" \
+            "platform-tools" \
+            "ndk;${NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
+
+      - name: Native syntax check (NDK clang++ -fsyntax-only)
+        working-directory: container
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+          CLANG="$(ls "$NDK"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android26-clang++ | head -n1)"
+          echo "clang: $CLANG"
+          CPPDIR=core/hook/src/main/cpp
+          fail=0
+          n=0
+          for f in $(find "$CPPDIR" -name '*.cpp' | sort); do
+            n=$((n+1))
+            "$CLANG" -std=c++17 -fsyntax-only -Wall -Wextra -Werror=return-type \
+              -I "$CPPDIR" "$f" || { echo "::error file=$f::native 语法检查失败"; fail=1; }
+          done
+          echo "checked $n files"
+          exit $fail
