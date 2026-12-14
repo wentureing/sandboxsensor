@@ -420,19 +420,28 @@ public class WebViewProbeActivity extends Activity {
                                             // v1.13：W30 必须被调用 —— 它验证「反射包装 client」这条路
                                             runW30(ff1, () -> {
                                                 rec("DONE all experiments (W11 intercepted " + w11InterceptCount + " request(s))");
-                                                // E 系列：栈式执行（2026-12-14）—— 取代原来的 5 层嵌套回调
+                                                // E 系列：栈式执行（栈嵌套栈 + 开关，2026-12-14）
                                                 final WvRunner.Sink wvSink = line -> rec(line);
-                                                WvRunner er = new WvRunner();
-                                                er.add((wvX, nx) -> new WvDataAreaExperiment(this, wvSink).run(wvX, nx));
-                                                er.add((wvX, nx) -> new WvSymlinkExperiment(this, wvSink).run(wvX, nx));
-                                                er.add((wvX, nx) -> new WvGaiaShapeExperiment(this, wvSink).run(wvX, nx));
-                                                er.add((wvX, nx) -> new WvSettingsExperiment(this, wvSink).run(wvX, nx));
-                                                er.add((wvX, nx) -> new WvChromiumDirsExperiment(this, wvSink).run(wvX, nx));
-                                                er.onDone(() -> {
+                                                WvRunner eGroup = new WvRunner("E");
+                                                eGroup.sink(wvSink);
+                                                eGroup.add("E2", (wvX, nx) -> new WvDataAreaExperiment(this, wvSink).run(wvX, nx));
+                                                eGroup.add("E3", (wvX, nx) -> new WvSymlinkExperiment(this, wvSink).run(wvX, nx));
+                                                eGroup.add("E4", (wvX, nx) -> new WvGaiaShapeExperiment(this, wvSink).run(wvX, nx));
+                                                eGroup.add("E7", (wvX, nx) -> new WvSettingsExperiment(this, wvSink).run(wvX, nx));
+                                                eGroup.add("E8", (wvX, nx) -> new WvChromiumDirsExperiment(this, wvSink).run(wvX, nx));
+                                                WvRunner root = new WvRunner("WVP");
+                                                root.sink(wvSink);
+                                                root.addGroup(eGroup);
+                                                // 开关：--es only E2,E8 只跑列出的那一组/项
+                                                String only = getIntent() == null ? null : getIntent().getStringExtra("only");
+                                                if (only != null) {
+                                                    eGroup.enableOnly(only);
+                                                }
+                                                root.onDone(() -> {
                                                     dumpReportToLogcat();
                                                     status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
                                                 });
-                                                er.start(wv);
+                                                root.start(wv);
                                             });
                                         });
                             })))))))))))))))))));
