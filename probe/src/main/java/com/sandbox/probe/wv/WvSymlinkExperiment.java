@@ -33,6 +33,11 @@ public final class WvSymlinkExperiment {
 
     /** 主线程调用。 */
     public void run(final WebView wv) {
+        run(wv, null);
+    }
+
+    /** 主线程调用；跑完后回调 onDone。 */
+    public void run(final WebView wv, final Runnable onDone) {
         final String target = "/data/user/0/com.nextvm.app/files/e3_target.html";
         // 1) 写 target
         try {
@@ -45,6 +50,7 @@ public final class WvSymlinkExperiment {
             sink.onLine("E3 target=" + target + " exists=" + f.exists());
         } catch (Throwable t) {
             sink.onLine("E3 target write FAIL: " + t);
+            if (onDone != null) onDone.run();
             return;
         }
         // 2) 尝试建 symlink（无权限则输出提示）
@@ -63,6 +69,7 @@ public final class WvSymlinkExperiment {
                     @Override
                     public void run() {
                         sink.onLine("E3 done");
+                        if (onDone != null) onDone.run();
                     }
                 });
             }

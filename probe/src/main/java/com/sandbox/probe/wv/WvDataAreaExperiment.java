@@ -25,6 +25,7 @@ public final class WvDataAreaExperiment {
     private final WvRunner.Sink sink;
     private final List<String> paths = new ArrayList<>();
     private int index = 0;
+    private Runnable onDone;
 
     public WvDataAreaExperiment(Context ctx, WvRunner.Sink sink) {
         this.ctx = ctx;
@@ -41,12 +42,19 @@ public final class WvDataAreaExperiment {
 
     /** 主线程调用。 */
     public void run(final WebView wv) {
+        run(wv, null);
+    }
+
+    /** 主线程调用；全部跑完后回调 onDone（用于串联 E3/E4 与 dumpReportToLogcat）。 */
+    public void run(final WebView wv, final Runnable onDone) {
+        this.onDone = onDone;
         next(wv);
     }
 
     private void next(final WebView wv) {
         if (index >= paths.size()) {
             sink.onLine("E2 done");
+            if (onDone != null) onDone.run();
             return;
         }
         final String p = paths.get(index++);

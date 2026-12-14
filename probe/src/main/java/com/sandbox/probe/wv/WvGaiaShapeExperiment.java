@@ -27,6 +27,7 @@ public final class WvGaiaShapeExperiment {
 
     private final Context ctx;
     private final WvRunner.Sink sink;
+    private Runnable onDone;
 
     public WvGaiaShapeExperiment(Context ctx, WvRunner.Sink sink) {
         this.ctx = ctx;
@@ -35,6 +36,12 @@ public final class WvGaiaShapeExperiment {
 
     /** 主线程调用。 */
     public void run(final WebView wv) {
+        run(wv, null);
+    }
+
+    /** 主线程调用；跑完后回调 onDone。 */
+    public void run(final WebView wv, final Runnable onDone) {
+        this.onDone = onDone;
         final String guest = ctx.getPackageName();
         final String p1 = "/data/user/0/com.nextvm.app/gaia/data/user/0/" + guest + "/files/e4_gaia.html";
         final String p2 = "/data/user/0/com.nextvm.app/data/user/0/" + guest + "/files/e4_b.html";
@@ -64,6 +71,7 @@ public final class WvGaiaShapeExperiment {
                     loadOne(wv, nextPath, nextTag, null, null);
                 } else {
                     sink.onLine("E4 done");
+                    if (onDone != null) onDone.run();
                 }
             }
         });
