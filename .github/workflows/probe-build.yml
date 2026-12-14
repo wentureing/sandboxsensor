@@ -21,10 +21,10 @@ on:
 permissions:
   contents: write
 
-# 同一分支重复触发时取消旧任务，避免浪费私有仓库 Actions 额度
+# 2026-12-14：不取消进行中的 run（每次 dispatch 独立成组，多版本可同时测）
 concurrency:
-  group: probe-${{ github.ref }}
-  cancel-in-progress: true
+  group: probe-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   # 自建 SDK 根，放在 runner 用户目录下，保证 cache 可读写

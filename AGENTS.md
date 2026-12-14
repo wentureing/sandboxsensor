@@ -447,6 +447,13 @@ git -C _ref/ShitJumpingVM diff --stat >> docs/输出/变更/<date>-<task>.actual
 >
 > 用户的原话：「要触发编译的 CI 只能触发一次编译，明确指定是容器或者探针编译。」
 
+> **2026-12-14 补充（并发口径）**：用户要求「CI 必须显式触发 + 多版本同时测试」。
+> 四个 workflow（`container-build` / `probe-build` / `module-test` / `golden-from-baseline`）的
+> `concurrency.group` 均纳入 `${{ github.run_id }}` 且 `cancel-in-progress: false` →
+> **多次 dispatch 互不取消、不排队（多版本可同时测）**。
+> 实测依据：`#266` 被 `#267` 取消（同 ref 同 group + cancel-in-progress: true）。
+> 仍只有 `workflow_dispatch`，无任何 `push` 自动触发。
+
 ### 为什么去掉自动触发
 
 `push` 的 `paths` 是按「变更集里有没有这些文件」判断的。一次 push 同时改了

@@ -35,8 +35,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: golden-from-baseline-${{ github.ref }}
-  cancel-in-progress: true
+  # 2026-12-14：不取消进行中的 run（每次 dispatch 独立成组）
+  group: golden-from-baseline-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk

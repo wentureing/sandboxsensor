@@ -41,8 +41,9 @@ permissions:
   checks: write          # dorny/test-reporter 需要创建 check run
 
 concurrency:
-  group: module-test-${{ github.ref }}
-  cancel-in-progress: true
+  # 2026-12-14：不取消进行中的 run（每次 dispatch 独立成组，多版本可同时测）
+  group: module-test-${{ github.ref }}-${{ inputs.ref || 'main' }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk

@@ -30,12 +30,12 @@ permissions:
 # patch-level: p29（修豁免越权：access W_OK / fopen r+）
 
 concurrency:
-  # 2026-11-30：group 纳入 inputs.ref（容器分支）。
-  # 原因：dispatch 时 github.ref 恒为主仓库被触发分支（main），只按 github.ref 分组会让
-  # 「同时编译两条容器分支」的两个 run 落进同一 group 并互相取消。
-  # 用户本轮明确允许两条实验分支并行编译；常规编译仍按"一次一个"执行。
-  group: container-${{ github.ref }}-${{ inputs.ref || 'main' }}
-  cancel-in-progress: true
+  # 2026-12-14：用户要求「CI 必须显式触发 + 多版本同时测试」→ 不再取消进行中的 run。
+  # group 纳入 github.run_id：每次 dispatch 自成一组，多次 dispatch 互不取消、不排队。
+  # （2026-11-30 曾用 inputs.ref 分组 + cancel-in-progress: true；实测同 ref 的两次 dispatch
+  #   （#266 被 #267）会互相取消，故改为此形态。）
+  group: container-${{ github.ref }}-${{ inputs.ref || 'main' }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
