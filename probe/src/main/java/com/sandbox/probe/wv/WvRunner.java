@@ -34,17 +34,12 @@ public final class WvRunner implements WvStep {
         void onLine(String line);
     }
 
-    /** 一个步骤：执行完后必须调 next。 */
-    public interface Step {
-        void run(WebView wv, Runnable next);
-    }
-
     private static final class Entry {
         final String label;
-        final Step step;
+        final WvStep step;
         boolean enabled = true;
 
-        Entry(String label, Step step) {
+        Entry(String label, WvStep step) {
             this.label = label;
             this.step = step;
         }
@@ -70,12 +65,12 @@ public final class WvRunner implements WvStep {
         return this;
     }
 
-    public WvRunner add(Step step) {
+    public WvRunner add(WvStep step) {
         return add("", step);
     }
 
     /** 追加一个带 label 的步骤。 */
-    public WvRunner add(String label, Step step) {
+    public WvRunner add(String label, WvStep step) {
         entries.add(new Entry(label == null ? "" : label, step));
         return this;
     }

@@ -418,21 +418,21 @@ public class WebViewProbeActivity extends Activity {
         eGroup.add("E7", (wvX, nx) -> new WvSettingsExperiment(this, wvSink).run(wvX, nx::run));
         eGroup.add("E8", (wvX, nx) -> new WvChromiumDirsExperiment(this, wvSink).run(wvX, nx::run));
 
-        WvRunner root = new WvRunner("WVP");
-        root.sink(wvSink);
-        root.addGroup(wGroup);
-        root.addGroup(eGroup);
+        WvRunner runner = new WvRunner("WVP");
+        runner.sink(wvSink);
+        runner.addGroup(wGroup);
+        runner.addGroup(eGroup);
         // 开关：--es only W2,E8 只跑列出的那一组/项
         String only = getIntent() == null ? null : getIntent().getStringExtra("only");
         if (only != null) {
             wGroup.enableOnly(only);
             eGroup.enableOnly(only);
         }
-        root.onDone(() -> {
+        runner.onDone(() -> {
             dumpReportToLogcat();
             status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
         });
-        root.start(wv);
+        runner.start(wv);
     }
 
     /**
