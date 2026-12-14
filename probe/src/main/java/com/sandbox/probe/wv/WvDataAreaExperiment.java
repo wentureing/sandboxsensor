@@ -30,12 +30,13 @@ public final class WvDataAreaExperiment {
     public WvDataAreaExperiment(Context ctx, WvRunner.Sink sink) {
         this.ctx = ctx;
         this.sink = sink;
-        String host = "com.nextvm.app";
-        paths.add("/data/user/0/" + host + "/files/e2_files.html");
-        paths.add("/data/user/0/" + host + "/vsdata/e2_nonstd.html");
-        paths.add("/data/user/0/" + host + "/cache/e2_cache.html");
-        paths.add("/data/user/0/" + host + "/e2_root.html");
-        paths.add("/data/data/" + host + "/files/e2_data.html");
+        // 动态沙箱根（getFilesDir 的父）—— 不能硬编码 com.nextvm.app（Gaia 里没有这个目录，E2 会全写失败）
+        String root = ctx.getFilesDir().getParentFile().getAbsolutePath();
+        paths.add(root + "/files/e2_files.html");
+        paths.add(root + "/vsdata/e2_nonstd.html");
+        paths.add(root + "/cache/e2_cache.html");
+        paths.add(root + "/e2_root.html");
+        paths.add("/data/data/" + ctx.getPackageName() + "/files/e2_data.html");
         paths.add("/storage/emulated/0/vsandbox/e2_vsbox.html");
         paths.add("/data/local/tmp/e2_tmp.html");
     }

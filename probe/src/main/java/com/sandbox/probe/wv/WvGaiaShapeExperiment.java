@@ -43,8 +43,10 @@ public final class WvGaiaShapeExperiment {
     public void run(final WebView wv, final Runnable onDone) {
         this.onDone = onDone;
         final String guest = ctx.getPackageName();
-        final String p1 = "/data/user/0/com.nextvm.app/gaia/data/user/0/" + guest + "/files/e4_gaia.html";
-        final String p2 = "/data/user/0/com.nextvm.app/data/user/0/" + guest + "/files/e4_b.html";
+        // 动态沙箱根（不硬编码 com.nextvm.app，否则在 Gaia 里 E4 会写失败）
+        final String root = ctx.getFilesDir().getParentFile().getAbsolutePath();
+        final String p1 = root + "/gaia/data/user/0/" + guest + "/files/e4_gaia.html";
+        final String p2 = root + "/data/user/0/" + guest + "/files/e4_b.html";
         loadOne(wv, p1, "E4.gaia", p2, "E4.b");
     }
 

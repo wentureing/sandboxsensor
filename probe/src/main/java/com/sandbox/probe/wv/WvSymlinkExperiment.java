@@ -38,7 +38,7 @@ public final class WvSymlinkExperiment {
 
     /** 主线程调用；跑完后回调 onDone。 */
     public void run(final WebView wv, final Runnable onDone) {
-        final String target = "/data/user/0/com.nextvm.app/files/e3_target.html";
+        final String target = ctx.getFilesDir().getParentFile().getAbsolutePath() + "/files/e3_target.html";
         // 1) 写 target
         try {
             File f = new File(target);

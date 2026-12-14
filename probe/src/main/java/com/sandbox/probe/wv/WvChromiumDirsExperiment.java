@@ -17,19 +17,21 @@ import java.io.File;
 public final class WvChromiumDirsExperiment {
 
     private static final String TAG = "WVP";
-    private static final String URL_PATH = "/data/user/0/com.nextvm.app/files/wvprobe18.html";
 
     private final Context ctx;
     private final WvRunner.Sink sink;
+    /** 对比用的 URL 路径：取当前容器的 getFilesDir()/wvprobe18.html（不能硬编码 com.nextvm.app）。 */
+    private final String urlPath;
 
     public WvChromiumDirsExperiment(Context ctx, WvRunner.Sink sink) {
         this.ctx = ctx;
         this.sink = sink;
+        this.urlPath = ctx.getFilesDir().getAbsolutePath() + "/wvprobe18.html";
     }
 
     /** 主线程调用；本实验同步，跑完直接调 onDone。 */
     public void run(final WebView wv, final Runnable onDone) {
-        sink.onLine("E8 url=" + URL_PATH);
+        sink.onLine("E8 url=" + urlPath);
         report("getDir(chrome)", safe(() -> ctx.getDir("chrome", Context.MODE_PRIVATE)));
         report("getDir(webview)", safe(() -> ctx.getDir("webview", Context.MODE_PRIVATE)));
         report("getFilesDir", ctx.getFilesDir());
@@ -57,7 +59,7 @@ public final class WvChromiumDirsExperiment {
             exists = false;
         }
         sink.onLine("E8." + tag + " path=" + p + " exists=" + exists
-                + " urlStartsWith=" + URL_PATH.startsWith(p));
+                + " urlStartsWith=" + urlPath.startsWith(p));
     }
 
     private static File first(File[] arr) {

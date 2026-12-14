@@ -32,7 +32,7 @@ public final class WvSettingsExperiment {
 
     /** 主线程调用；跑完后回调 onDone（可为 null）。 */
     public void run(final WebView wv, final Runnable onDone) {
-        final String path = "/data/user/0/com.nextvm.app/files/e7_settings.html";
+        final String path = ctx.getFilesDir().getParentFile().getAbsolutePath() + "/files/e7_settings.html";
         try {
             File f = new File(path);
             File parent = f.getParentFile();
