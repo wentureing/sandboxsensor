@@ -292,6 +292,8 @@ public class WebViewProbeActivity extends Activity {
         final File ff4 = f4;
         // v1.20：确认 WebView 视角的 dataDir 与 W2 文件路径的归属关系
         probeDataDir(ff1 == null ? null : ff1.getAbsolutePath());
+        // E1（2026-12-13）：realpath 判定 —— see probeRealpath()
+        probeRealpath(ff1);
         // v1.21：假 dataDir 是否生效 + Java 层能否用它读文件（v139 的两个判据）
         probeDataDirUsability();
         // v1.22：Java 层文件 I/O 重定向（容器 v141 RegisterNatives）是否生效
@@ -1178,6 +1180,37 @@ public class WebViewProbeActivity extends Activity {
      * 若 W36 显示 url startsWith(dataDir)=true，则「改 dataDir」这条修法有依据：
      * URL 仍是真实路径 -> 读取不受影响；只是不再落在 dataDir 下 -> 走标准分支。
      */
+    /**
+     * E1（2026-12-13）：realpath 判定。
+     *
+     * 源码依据 content/browser/loader/file_url_loader_factory.cc：MIME 判定用
+     * full_path = MakeAbsoluteFilePath(path)（= realpath），失败才回退嗅探；而 sniffing 对
+     * file:// + kDisabled 不会给出 text/html。故「guest 看到但真实 FS 不存在的路径」必然 text/plain。
+     * 这里用 Java 的 getCanonicalPath()（同样是 realpath）对两条路径取同一组观测值。
+     */
+    private void probeRealpath(File realFile) {
+        if (realFile == null) { rec("E1 skip: no file"); return; }
+        String realPath = realFile.getAbsolutePath();
+        String synthetic = "/data/user/0/" + getPackageName() + "/files/" + realFile.getName();
+        rec("E1.0 real=" + realPath);
+        rec("E1.1 synthetic=" + synthetic);
+        checkCanonical("E1.real", realPath);
+        checkCanonical("E1.synth", synthetic);
+    }
+
+    private void checkCanonical(String tag, String path) {
+        File f = new File(path);
+        String exists, canon, len;
+        try { exists = String.valueOf(f.exists()); } catch (Throwable t) { exists = "EX:" + t.getClass().getSimpleName(); }
+        try { len = String.valueOf(f.length()); } catch (Throwable t) { len = "EX:" + t.getClass().getSimpleName(); }
+        try {
+            canon = f.getCanonicalPath();
+        } catch (Throwable t) {
+            canon = "EX:" + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ":" + t.getMessage());
+        }
+        rec(tag + " exists=" + exists + " len=" + len + " canonical=" + canon);
+    }
+
     private void probeDataDir(String candidateUrlPath) {
         try {
             reportDirPaths("W36 this", this);
