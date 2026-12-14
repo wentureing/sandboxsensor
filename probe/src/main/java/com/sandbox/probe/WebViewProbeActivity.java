@@ -21,6 +21,9 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.sandbox.probe.wv.WvRealpathExperiment;
+import com.sandbox.probe.wv.WvRunner;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -1181,14 +1184,20 @@ public class WebViewProbeActivity extends Activity {
      * URL 仍是真实路径 -> 读取不受影响；只是不再落在 dataDir 下 -> 走标准分支。
      */
     /**
-     * E1（2026-12-13）：realpath 判定。
-     *
-     * 源码依据 content/browser/loader/file_url_loader_factory.cc：MIME 判定用
-     * full_path = MakeAbsoluteFilePath(path)（= realpath），失败才回退嗅探；而 sniffing 对
-     * file:// + kDisabled 不会给出 text/html。故「guest 看到但真实 FS 不存在的路径」必然 text/plain。
-     * 这里用 Java 的 getCanonicalPath()（同样是 realpath）对两条路径取同一组观测值。
+     * E1（2026-12-13）：realpath 判定 —— 已迁入 {@code wv/WvRealpathExperiment}（本方法保留作旧入口，慢慢废除）。
      */
     private void probeRealpath(File realFile) {
+        new WvRealpathExperiment(this, new WvRunner.Sink() {
+            @Override
+            public void onLine(String line) {
+                rec(line);
+            }
+        }).run(realFile);
+    }
+
+    /** 旧实现（已搬到 WvRealpathExperiment），保留以便对照；新代码不要用。 */
+    @Deprecated
+    private void probeRealpathLegacy(File realFile) {
         if (realFile == null) { rec("E1 skip: no file"); return; }
         String realPath = realFile.getAbsolutePath();
         String synthetic = "/data/user/0/" + getPackageName() + "/files/" + realFile.getName();
@@ -1198,6 +1207,7 @@ public class WebViewProbeActivity extends Activity {
         checkCanonical("E1.synth", synthetic);
     }
 
+    @Deprecated
     private void checkCanonical(String tag, String path) {
         File f = new File(path);
         String exists, canon, len;
