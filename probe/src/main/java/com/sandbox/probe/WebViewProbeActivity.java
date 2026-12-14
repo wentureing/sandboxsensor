@@ -430,7 +430,7 @@ public class WebViewProbeActivity extends Activity {
                                                                                 new WvChromiumDirsExperiment(this, wvSink).run(wv, () -> {
                                                                                     dumpReportToLogcat();
                                                                                     status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
-                                                                                }))));
+                                                                                })))));
                                             });
                                         });
                             })))))))))))))))))));
