@@ -113,3 +113,27 @@ Kotlin NativeHookBridge ──JNI(24 导出)──► native-hook.cpp
 | `sc_is_own_apk_path` 的 CM 硬编码 | 历史妥协，登记到镜像文档「偏差登记」，不在插桩批里改 |
 
 ---
+
+## 二之二、2026-12-14 目录化后的模块关系（现行；取代 §二 的旧调用链）
+
+```
+Kotlin NativeHookBridge（28 个 external）/ JavaIoHooks（5）
+        │ JNI（33 个 Java_* 导出，当前在 native-hook.cpp；T9 搬 bridge/）
+        ▼
+native-hook.cpp（门面，1599 行）
+        │  首次 nativeInit：jni_selfcheck()（dlsym 33 导出自检）
+        ├── install/        install_plt_hooks / patch_library_got / late_patch / runtime_load
+        ├── hooks/          hooked_open…（io/fs/loader/proc/net）   ← g_hook_entries 表引用
+        ├── path/           is_path_hidden / redirect_path（薄包装）
+        ├── procspoof/      build_spoofed_* / make_proc_spoof_fd
+        ├── seccomp/        filter/ handler/ arm/ segvw/ notify/（+ seccomp_core 宏+asm）
+        ├── javaio/         refs / linux_hooks / ufs_hooks / install（RegisterNatives）
+        ├── diag/           libc_trace / observe / prop_trace / fs_stats / hook_stats
+        ├── state/          native_state.{h,cpp}（134 个全局变量，唯一可变状态）
+        └── core/           path/ proc/ lib/ diag/（纯逻辑，host 可测）
+```
+
+**规则**：`bridge → 子系统 → core` 单向；每目录一个 `*_api.h`（seccomp 另有 `seccomp_internal.h`）；
+`state/` 只给只读声明；`core/` 不 include 非 core 头。逐文件说明见 `docs/代码镜像/core/hook/cpp/README.md`。
+
+---

@@ -1,5 +1,9 @@
 # 设计：observe-only 的 native 架构位置（2026-12-14，先讨论）
 
+> **落地状态**：本文提出时 native 还是单文件；现已按 `设计-native目录化与模块化-20261214.md` 完成目录化，
+> observe 判定实现在 **`diag/observe.cpp`**（`ns_observe_only` + `g_observe_armed` 快路径）、
+> 纯逻辑在 `core/lib/observe_filter.cpp`。本文作为设计依据保留。
+
 > 用户：**native 曾经是重构重灾区，需要选择架构友好的方案**；了解容器设计（档位、开关）；
 > **不要直接在大型文件塞代码**；允许先调查演进情况，写设计骨架，然后搬走功能。
 >
