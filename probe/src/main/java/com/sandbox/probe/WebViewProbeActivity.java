@@ -541,6 +541,22 @@ public class WebViewProbeActivity extends Activity {
             }
             rec("W8 webView.getContext().getPackageName() = " + c.getPackageName());
             rec("W8 this.getPackageName()                    = " + getPackageName());
+            // 2026-12-14：WebView 的 Context.getApplicationContext() 是谁（ContextUtils 根因对照）
+            try {
+                Context ac = c.getApplicationContext();
+                rec("W8 wv.context.getApplicationContext().pkg = "
+                        + (ac == null ? "null" : ac.getPackageName())
+                        + " cls=" + (ac == null ? "null" : ac.getClass().getName()));
+            } catch (Throwable t) {
+                rec("W8 wv.context.getApplicationContext FAIL: " + t.getClass().getSimpleName());
+            }
+            try {
+                rec("W8 this.getApplicationContext().pkg = "
+                        + (getApplicationContext() == null ? "null"
+                        : getApplicationContext().getPackageName()));
+            } catch (Throwable t) {
+                rec("W8 this.getApplicationContext FAIL: " + t.getClass().getSimpleName());
+            }
             rec("W8 context class = " + c.getClass().getName()
                     + " identityHash=" + System.identityHashCode(c));
             rec("W8 this identityHash = " + System.identityHashCode(this));
@@ -584,59 +600,103 @@ public class WebViewProbeActivity extends Activity {
         }
     }
 
-    /** W31：WebView 内部（chromium）认为的 application context 是谁 */
+    /**
+     * W31：WebView 内部（chromium）认为的 application context 是谁。
+     *
+     * 2026-12-14 加固：原来只用 provider classloader + 按字段名取（混淆后可能取不到）。
+     * 现在：多 classloader 尝试 + 扫所有 static 字段（凡是 Context 就打印 packageName），
+     * 并额外检查该 Context 的 assets 是否含探针自己的 asset（W3 失败的同源判据）。
+     * 输出走 rec() = Log.w("WVP")，W 级日志不会被 ROM 吞。
+     */
     private void probeContextUtils() {
+        ClassLoader cl = null;
         try {
             Class<?> factory = Class.forName("android.webkit.WebViewFactory");
             Method gp = factory.getDeclaredMethod("getProviderClass");
             gp.setAccessible(true);
             Class<?> providerClass = (Class<?>) gp.invoke(null);
             rec("W31 providerClass = " + (providerClass == null ? "null" : providerClass.getName()));
-            if (providerClass == null) {
-                rec("W31 skip: providerClass 为 null（WebView 还没初始化？）");
-                return;
-            }
-            ClassLoader cl = providerClass.getClassLoader();
-            rec("W31 glue classloader = " + cl);
-            Class<?> cu = Class.forName("org.chromium.base.ContextUtils", false, cl);
-            // 静态字段名多候选（随 WebView 版本可能变）
-            for (String fn : new String[] { "sApplicationContext", "sAppContext" }) {
-                try {
-                    java.lang.reflect.Field f = cu.getDeclaredField(fn);
-                    f.setAccessible(true);
-                    Object v = f.get(null);
-                    if (v instanceof Context) {
-                        Context c = (Context) v;
-                        rec("W31 field " + fn + " = " + c.getPackageName()
-                                + " (" + c.getClass().getName() + ")");
-                    } else {
-                        rec("W31 field " + fn + " = " + v);
-                    }
-                } catch (NoSuchFieldException e) {
-                    rec("W31 field " + fn + " 不存在");
-                }
-            }
+            if (providerClass != null) cl = providerClass.getClassLoader();
+        } catch (Throwable t) {
+            rec("W31 getProviderClass FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        rec("W31 glue classloader = " + cl);
+
+        // 多个候选 ClassLoader
+        java.util.List<ClassLoader> loaders = new java.util.ArrayList<>();
+        if (cl != null) loaders.add(cl);
+        if (wv != null) {
+            ClassLoader wcl = wv.getClass().getClassLoader();
+            if (wcl != null && !loaders.contains(wcl)) loaders.add(wcl);
+        }
+        ClassLoader sys = ClassLoader.getSystemClassLoader();
+        if (sys != null && !loaders.contains(sys)) loaders.add(sys);
+
+        Class<?> cu = null;
+        for (ClassLoader l : loaders) {
             try {
-                Method gm = cu.getMethod("getApplicationContext");
-                Object c = gm.invoke(null);
-                if (c instanceof Context) {
-                    Context ctx = (Context) c;
-                    rec("W31 getApplicationContext().packageName = " + ctx.getPackageName());
-                    rec("W31 getApplicationContext() class = " + ctx.getClass().getName());
-                    try {
-                        rec("W31 getApplicationContext().getFilesDir = " + ctx.getFilesDir());
-                    } catch (Throwable t) {
-                        rec("W31 getFilesDir FAIL: " + t.getClass().getSimpleName());
-                    }
-                } else {
-                    rec("W31 getApplicationContext() = " + c);
-                }
+                cu = Class.forName("org.chromium.base.ContextUtils", false, l);
+                rec("W31 ContextUtils loaded via " + l);
+                break;
             } catch (Throwable t) {
-                rec("W31 getApplicationContext() FAIL: " + t.getClass().getSimpleName()
-                        + ": " + t.getMessage());
+                rec("W31 ContextUtils not in " + l + " (" + t.getClass().getSimpleName() + ")");
+            }
+        }
+        if (cu == null) {
+            rec("W31 ContextUtils 不可加载（所有 classloader 都失败）");
+            return;
+        }
+
+        // 扫所有 static 字段：凡是 Context 就打印 packageName
+        for (java.lang.reflect.Field f : cu.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+            try {
+                f.setAccessible(true);
+                Object v = f.get(null);
+                if (v instanceof Context) {
+                    Context c = (Context) v;
+                    rec("W31 static " + f.getName() + " = pkg=" + c.getPackageName()
+                            + " cls=" + c.getClass().getName());
+                }
+            } catch (Throwable ignored) {
+                // 单个字段失败不影响其它字段
+            }
+        }
+
+        // getApplicationContext()
+        try {
+            Method gm = cu.getMethod("getApplicationContext");
+            Object c = gm.invoke(null);
+            if (c instanceof Context) {
+                Context ctx = (Context) c;
+                rec("W31 getApplicationContext().packageName = " + ctx.getPackageName());
+                rec("W31 getApplicationContext() class = " + ctx.getClass().getName());
+                try {
+                    rec("W31 getApplicationContext().getFilesDir = " + ctx.getFilesDir());
+                } catch (Throwable t) {
+                    rec("W31 getFilesDir FAIL: " + t.getClass().getSimpleName());
+                }
+                // assets 判据：这个 Context 能不能看到探针自己的 asset
+                try {
+                    String[] arr = ctx.getAssets().list("");
+                    rec("W31 ctx.getAssets().list(\"\").len = " + (arr == null ? -1 : arr.length));
+                    try {
+                        InputStream is = ctx.getAssets().open(HTML_NAME);
+                        rec("W31 ctx.getAssets().open(" + HTML_NAME + ") OK avail=" + is.available());
+                        is.close();
+                    } catch (Throwable t) {
+                        rec("W31 ctx.getAssets().open(" + HTML_NAME + ") FAIL: "
+                                + t.getClass().getSimpleName() + ": " + t.getMessage());
+                    }
+                } catch (Throwable t) {
+                    rec("W31 assets probe FAIL: " + t.getClass().getSimpleName());
+                }
+            } else {
+                rec("W31 getApplicationContext() = " + c);
             }
         } catch (Throwable t) {
-            rec("W31 FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            rec("W31 getApplicationContext() FAIL: " + t.getClass().getSimpleName()
+                    + ": " + t.getMessage());
         }
     }
 
