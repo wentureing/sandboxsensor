@@ -84,8 +84,8 @@ if (mismatchCount === samples.length) {
 // ---------------------------------------------------------------- 3 扫源码
 console.log('\n=== 3. 源码检查（比较处用常量 / 常量由 sizeof 派生） ===');
 const targets = [
-  'core/hook/src/main/cpp/core/path_spoof.h',
-  'core/hook/src/main/cpp/core/path_spoof.cpp',
+  'core/hook/src/main/cpp/core/path/path_spoof.h',
+  'core/hook/src/main/cpp/core/path/path_spoof.cpp',
   'core/hook/src/main/cpp/native-hook.cpp',
 ];
 

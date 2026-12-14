@@ -22,7 +22,7 @@ import path from 'node:path';
 const root = process.argv[2] || '.';
 const TSV = 'core/common/src/main/resources/diag_channels.tsv';
 const KOTLIN = 'core/common/src/main/java/com/nextvm/core/common/diagnostics/DiagFiles.kt';
-const INC = 'core/hook/src/main/cpp/core/diag_channels.inc';
+const INC = 'core/hook/src/main/cpp/core/diag/diag_channels.inc';
 const NATIVE = 'core/hook/src/main/cpp/native-hook.cpp';
 const SENTINEL = '123';
 

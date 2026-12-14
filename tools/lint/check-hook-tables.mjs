@@ -24,7 +24,7 @@ const ROOT = process.cwd();
 const REPO = path.resolve(ROOT, getArg('--repo', '_ref/ShitJumpingVM'));
 
 const HOOK_CPP = path.join(REPO, 'core/hook/src/main/cpp/native-hook.cpp');
-const FILTER_CPP = path.join(REPO, 'core/hook/src/main/cpp/core/lib_filter.cpp');
+const FILTER_CPP = path.join(REPO, 'core/hook/src/main/cpp/core/lib/lib_filter.cpp');
 const ALLOW_KT = path.join(REPO, 'core/hook/src/main/java/com/nextvm/core/hook/LibAllowDefaults.kt');
 
 for (const f of [HOOK_CPP, FILTER_CPP, ALLOW_KT]) {

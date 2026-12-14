@@ -17,7 +17,7 @@ const REPO = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv
 const CHECK = process.argv.includes('--check');
 
 const TSV = path.join(REPO, 'core/common/src/main/resources/diag_channels.tsv');
-const OUT = path.join(REPO, 'core/hook/src/main/cpp/core/diag_channels.inc');
+const OUT = path.join(REPO, 'core/hook/src/main/cpp/core/diag/diag_channels.inc');
 
 if (!fs.existsSync(TSV)) {
   console.error(`✗ 找不到配置：${TSV}`);
