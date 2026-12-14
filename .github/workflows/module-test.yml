@@ -129,6 +129,10 @@ jobs:
           # 库名匹配（F1+F2）：basename 四形态 / 尾匹配
           g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
             "$CORE/lib_name.cpp" "$TEST/lib_name_test.cpp" -o /tmp/lib_name_test
+          # observe-only 判定（2026-12-14）：caller 基名 vs 逗号分隔观测库列表
+          g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
+            "$CORE/observe_filter.cpp" "$CORE/lib_filter.cpp" "$TEST/observe_filter_test.cpp" \
+            -o /tmp/observe_filter_test
 
       - name: Run golden vectors (path / pattern / spoof / lib-filter)
         working-directory: container
@@ -143,6 +147,7 @@ jobs:
           /tmp/got_patch_test
           /tmp/proc_spoof_test
           /tmp/lib_name_test
+          /tmp/observe_filter_test
 
       # 缓存 pip（lizard 每次安装约 10-20s，缓存后接近 1s）
       - name: Cache pip (lizard)
