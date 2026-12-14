@@ -21,6 +21,7 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.sandbox.probe.wv.WvChromiumDirsExperiment;
 import com.sandbox.probe.wv.WvDataAreaExperiment;
 import com.sandbox.probe.wv.WvGaiaShapeExperiment;
 import com.sandbox.probe.wv.WvRealpathExperiment;
@@ -425,10 +426,11 @@ public class WebViewProbeActivity extends Activity {
                                                 new WvDataAreaExperiment(this, wvSink).run(wv, () ->
                                                         new WvSymlinkExperiment(this, wvSink).run(wv, () ->
                                                                 new WvGaiaShapeExperiment(this, wvSink).run(wv, () ->
-                                                                        new WvSettingsExperiment(this, wvSink).run(wv, () -> {
-                                                                            dumpReportToLogcat();
-                                                                            status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
-                                                                        }))));
+                                                                        new WvSettingsExperiment(this, wvSink).run(wv, () ->
+                                                                                new WvChromiumDirsExperiment(this, wvSink).run(wv, () -> {
+                                                                                    dumpReportToLogcat();
+                                                                                    status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
+                                                                                }))));
                                             });
                                         });
                             })))))))))))))))))));
