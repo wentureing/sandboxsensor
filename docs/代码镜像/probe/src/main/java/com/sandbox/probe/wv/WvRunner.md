@@ -1,27 +1,28 @@
-# WvRunner（探针 WebView 实验清单与执行）
+# WvRunner（探针 WebView 实验的栈式执行器）
 
 ## 职责
 
-WebView 实验的**清单 + 调度**（无 View 代码）。结果通过 `Sink` 回调给 UI/文件/logcat。
-**当前为空骨架**（2026-12-13）：功能待从 `WebViewProbeActivity` 按测试类型逐批搬入。
-
-不负责：画界面、写输出通道、决定路径（走 `WvPaths`）。
+按**栈/队列顺序**推进 `WvStep`（2026-12-14 重写，取代 `runAll` 里的 20 层嵌套回调）。
+只负责调度：不碰 View、不做 I/O、不决定路径。
 
 ## 函数
 
 | 签名 | 作用 |
 | --- | --- |
-| `WvRunner(Context ctx, Sink sink)` | 构造；`sink` 是唯一输出口 |
-| `experiments()` | 返回当前登记的实验列表（供 UI 展示） |
-| `runAll()` | **TODO**：按回归必需清单搬入 W 系列 + 新增 E 系列 |
+| `WvRunner()` / `WvRunner(Context, Sink)` | 构造（后一个为兼容旧签名，当前 `runAll` 用无参） |
+| `add(WvStep)` | 追加步骤（按加入顺序执行） |
+| `onDone(Runnable)` | 全部步骤完成后的回调（可为 null） |
+| `size()` | 已登记步骤数 |
+| `start(WebView)` | 从第 0 步开始推进（主线程） |
 
 ## 偏差登记
 
-不适用（未涉及 AOSP 行为）。
+无。
 
 ## 约束与坑
 
-- 迁移期**旧类保留**：`WebViewProbeActivity` 仍按原路径跑，本类先不接管；
-  搬一类 → 接线一类 → 旧方法标 `@Deprecated` 但**不删**（用户 2026-12-13 要求"慢慢废除"）。
-- 执行逻辑**不得**碰 `LinearLayout`/`TextView` —— 否则又回到"UI 与实验耦合"的老问题。
-- `runAll()` 目前留空，调用它不会产生任何输出，**不要**把它接进 `WebViewProbeActivity` 的主链路。
+- 每个 `WvStep` **必须调一次 `next`**，否则队列停在当前步骤（`onDone` 永不触发）。
+- `advance()` 用 `index++` 后调 `step.run(wv, next)`；`next` 调用即 `advance` → 天然防重入。
+- **旧字段（2026-12-13 版）已移除**：当时 `WvRunner` 里还留着 `experiments()` / `Sink` 字段 / `runAll()` 骨架；
+  现在 `Sink` 仍在（各实验类用它输出），但 `WvRunner` 不再持有 `ctx`/`sink` 字段。
+- `runAll`（旧骨架）已删除 —— 若有引用会编译失败并提醒。

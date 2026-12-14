@@ -420,17 +420,19 @@ public class WebViewProbeActivity extends Activity {
                                             // v1.13：W30 必须被调用 —— 它验证「反射包装 client」这条路
                                             runW30(ff1, () -> {
                                                 rec("DONE all experiments (W11 intercepted " + w11InterceptCount + " request(s))");
-                                                // E 系列走回调链（不再用 postDelayed 猜时间）；
-                                                // dumpReportToLogcat 移到最后一环，保证重放报告包含 E 系列。
+                                                // E 系列：栈式执行（2026-12-14）—— 取代原来的 5 层嵌套回调
                                                 final WvRunner.Sink wvSink = line -> rec(line);
-                                                new WvDataAreaExperiment(this, wvSink).run(wv, () ->
-                                                        new WvSymlinkExperiment(this, wvSink).run(wv, () ->
-                                                                new WvGaiaShapeExperiment(this, wvSink).run(wv, () ->
-                                                                        new WvSettingsExperiment(this, wvSink).run(wv, () ->
-                                                                                new WvChromiumDirsExperiment(this, wvSink).run(wv, () -> {
-                                                                                    dumpReportToLogcat();
-                                                                                    status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
-                                                                                })))));
+                                                WvRunner er = new WvRunner();
+                                                er.add((wvX, nx) -> new WvDataAreaExperiment(this, wvSink).run(wvX, nx));
+                                                er.add((wvX, nx) -> new WvSymlinkExperiment(this, wvSink).run(wvX, nx));
+                                                er.add((wvX, nx) -> new WvGaiaShapeExperiment(this, wvSink).run(wvX, nx));
+                                                er.add((wvX, nx) -> new WvSettingsExperiment(this, wvSink).run(wvX, nx));
+                                                er.add((wvX, nx) -> new WvChromiumDirsExperiment(this, wvSink).run(wvX, nx));
+                                                er.onDone(() -> {
+                                                    dumpReportToLogcat();
+                                                    status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
+                                                });
+                                                er.start(wv);
                                             });
                                         });
                             })))))))))))))))))));
