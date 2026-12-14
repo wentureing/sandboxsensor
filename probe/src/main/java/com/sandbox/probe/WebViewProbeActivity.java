@@ -349,102 +349,90 @@ public class WebViewProbeActivity extends Activity {
         // 轮询抓到"谁在读"，从而定位读取发生在容器进程的哪个库。
         final File fBig = prepareBig("/storage/emulated/0/vsandbox/wvprobe_big.html", 8);
 
-        loadAndCheck("W1", "about:blank", HTML_BODY, false, () ->
-            loadAndCheck("W2", ff1 == null ? "about:blank" : "file://" + ff1.getAbsolutePath(),
-                    null, false, () ->
-                loadAndCheck("W3", "file:///android_asset/" + HTML_NAME, null, false, () ->
-                    loadAndCheck("W4", ff4 == null ? "about:blank" : "file://" + ff4.getAbsolutePath(),
-                            null, false, () ->
-                    // W14：/data/local/tmp（容器不该改写的路径），文件由 adb push 准备。
-                    //      能渲染 -> 根因在"沙箱路径"；也失败 -> 根因在更底层。
-                    loadAndCheck("W14", "file:///data/local/tmp/wvprobe_tmp.html", null, false, () ->
-                    // W15：沙箱路径 + ?x=.html，测 Chromium 是否按 URL 末段判扩展名
-                    loadAndCheck("W15", (ff1 == null ? "about:blank"
-                                    : "file://" + ff1.getAbsolutePath() + "?x=.html"),
-                            null, false, () ->
-                    // W16：沙箱 .txt（内容是 HTML），测"只看扩展名"是否成立
-                    loadAndCheck("W16", ffTxt == null ? "about:blank"
-                                    : "file://" + ffTxt.getAbsolutePath(), null, false, () ->
-                    // W17：沙箱路径 + 文件由 adb push（探针不写），排除"谁写的文件"这个变量
-                    loadAndCheck("W17", f17 == null || !f17.exists() ? "about:blank"
-                            : "file://" + f17.getAbsolutePath(), null, false, () ->
-                    // W18：容器私有目录根（不经 virtual/data），测是否与 virtual 路径段有关
-                    loadAndCheck("W18", f18 == null ? "about:blank"
-                            : "file://" + f18.getAbsolutePath(), null, false, () ->
-                    // W19：被容器重定向的公共目录，测"重定向路径"的 MIME 是否也不同
-                    loadAndCheck("W19", f19 == null ? "about:blank"
-                            : "file://" + f19.getAbsolutePath(), null, false, () ->
-                    // W-ext-private：外部存储私有目录（真实路径，不在 app dataDir 内）
-                    loadAndCheck("W-ext-private", fExtPriv == null || !fExtPriv.exists()
-                                    ? "about:blank" : "file://" + fExtPriv.getAbsolutePath(),
-                            null, false, () ->
-                    // W-ext-public：外部存储公有目录（Download）
-                    loadAndCheck("W-ext-public", fExtPub == null || !fExtPub.exists()
-                                    ? "about:blank" : "file://" + fExtPub.getAbsolutePath(),
-                            null, false, () ->
-                    // W-ext-shared：共享存储自建目录（但目录名含包名）
-                    loadAndCheck("W-ext-shared", fExtShared == null || !fExtShared.exists()
-                                    ? "about:blank" : "file://" + fExtShared.getAbsolutePath(),
-                            null, false, () ->
-                    // W-ext-nopkg：共享存储自建目录，路径不含包名（验证新规律）
-                    loadAndCheck("W-ext-nopkg", fExtNoPkg == null || !fExtNoPkg.exists()
-                                    ? "about:blank" : "file://" + fExtNoPkg.getAbsolutePath(),
-                            null, false, () ->
-                    // W-ext-synthpath：发起路径 = 合成（guest 形状）路径 → 测第②段（容器翻译）在 file:// 上是否有效
-                    loadAndCheck("W-ext-synthpath", fSynthPath == null || !fSynthPath.exists()
-                                    ? "about:blank" : "file://" + fSynthPath.getAbsolutePath(),
-                            null, false, () ->
-                    // W-ext-guestpkg：真实路径 + guest 包名 → 测嗅探是否只针对宿主包名
-                    loadAndCheck("W-ext-guestpkg", fGuestPkg == null || !fGuestPkg.exists()
-                                    ? "about:blank" : "file://" + fGuestPkg.getAbsolutePath(),
-                            null, false, () ->
-                    // W-big：8MB 真实路径 → 读取耗时，宿主轮询 /proc/<pid>/fd 定位读取者
-                    loadAndCheck("W-big", fBig == null || !fBig.exists()
-                                    ? "about:blank" : "file://" + fBig.getAbsolutePath(),
-                            null, false, () ->
-                    // v1.19 四组合：把「BOM」这个干扰项控制住
-                    //   W2  = 沙箱 + 无 BOM  -> text/plain
-                    //   W14 = tmp  + 有 BOM  -> text/html
-                    //   W35a= 沙箱 + 有 BOM  /  W35b= tmp + 无 BOM
-                    // 若 W35a 变 text/html 或 W35b 变 text/plain，则变量是 BOM，与容器无关。
-                    loadAndCheck("W35a", fBom == null ? "about:blank"
-                            : "file://" + fBom.getAbsolutePath(), null, false, () ->
-                    loadAndCheck("W35b", "file:///data/local/tmp/wvprobe_nobom.html",
-                            null, false, () -> {
-                                // W11：强制在 shouldInterceptRequest 里给 text/html
-                                W11_MODE = true;
-                                loadAndCheck("W11", ff1 == null ? "about:blank" : "file://" + ff1.getAbsolutePath(),
-                                        null, true, () -> {
-                                            W11_MODE = false;
-                                            rec("W11 结束（W11_MODE 已复位），接着跑 W30");
-                                            // v1.13：W30 必须被调用 —— 它验证「反射包装 client」这条路
-                                            runW30(ff1, () -> {
-                                                rec("DONE all experiments (W11 intercepted " + w11InterceptCount + " request(s))");
-                                                // E 系列：栈式执行（栈嵌套栈 + 开关，2026-12-14）
-                                                final WvRunner.Sink wvSink = line -> rec(line);
-                                                WvRunner eGroup = new WvRunner("E");
-                                                eGroup.sink(wvSink);
-                                                eGroup.add("E2", (wvX, nx) -> new WvDataAreaExperiment(this, wvSink).run(wvX, nx));
-                                                eGroup.add("E3", (wvX, nx) -> new WvSymlinkExperiment(this, wvSink).run(wvX, nx));
-                                                eGroup.add("E4", (wvX, nx) -> new WvGaiaShapeExperiment(this, wvSink).run(wvX, nx));
-                                                eGroup.add("E7", (wvX, nx) -> new WvSettingsExperiment(this, wvSink).run(wvX, nx));
-                                                eGroup.add("E8", (wvX, nx) -> new WvChromiumDirsExperiment(this, wvSink).run(wvX, nx));
-                                                WvRunner root = new WvRunner("WVP");
-                                                root.sink(wvSink);
-                                                root.addGroup(eGroup);
-                                                // 开关：--es only E2,E8 只跑列出的那一组/项
-                                                String only = getIntent() == null ? null : getIntent().getStringExtra("only");
-                                                if (only != null) {
-                                                    eGroup.enableOnly(only);
-                                                }
-                                                root.onDone(() -> {
-                                                    dumpReportToLogcat();
-                                                    status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
-                                                });
-                                                root.start(wv);
-                                            });
-                                        });
-                            })))))))))))))))))));
+        // ---- 栈式执行（2026-12-14）：W 组 + E 组，栈嵌套栈 ----
+        final WvRunner.Sink wvSink = line -> rec(line);
+
+        WvRunner wGroup = new WvRunner("W");
+        wGroup.sink(wvSink);
+        wGroup.add("W1", (wvX, nx) -> loadAndCheck("W1", "about:blank", HTML_BODY, false, nx::run));
+        wGroup.add("W2", (wvX, nx) -> loadAndCheck("W2", ff1 == null ? "about:blank"
+                : "file://" + ff1.getAbsolutePath(), null, false, nx::run));
+        wGroup.add("W3", (wvX, nx) -> loadAndCheck("W3", "file:///android_asset/" + HTML_NAME, null, false, nx::run));
+        wGroup.add("W4", (wvX, nx) -> loadAndCheck("W4", ff4 == null ? "about:blank"
+                : "file://" + ff4.getAbsolutePath(), null, false, nx::run));
+        wGroup.add("W14", (wvX, nx) -> loadAndCheck("W14", "file:///data/local/tmp/wvprobe_tmp.html", null, false, nx::run));
+        wGroup.add("W15", (wvX, nx) -> loadAndCheck("W15", ff1 == null ? "about:blank"
+                : "file://" + ff1.getAbsolutePath() + "?x=.html", null, false, nx::run));
+        wGroup.add("W16", (wvX, nx) -> loadAndCheck("W16", ffTxt == null ? "about:blank"
+                : "file://" + ffTxt.getAbsolutePath(), null, false, nx::run));
+        wGroup.add("W17", (wvX, nx) -> loadAndCheck("W17", f17 == null || !f17.exists() ? "about:blank"
+                : "file://" + f17.getAbsolutePath(), null, false, nx::run));
+        wGroup.add("W18", (wvX, nx) -> loadAndCheck("W18", f18 == null ? "about:blank"
+                : "file://" + f18.getAbsolutePath(), null, false, nx::run));
+        wGroup.add("W19", (wvX, nx) -> loadAndCheck("W19", f19 == null ? "about:blank"
+                : "file://" + f19.getAbsolutePath(), null, false, nx::run));
+        wGroup.add("W-ext-private", (wvX, nx) -> loadAndCheck("W-ext-private",
+                fExtPriv == null || !fExtPriv.exists() ? "about:blank" : "file://" + fExtPriv.getAbsolutePath(),
+                null, false, nx::run));
+        wGroup.add("W-ext-public", (wvX, nx) -> loadAndCheck("W-ext-public",
+                fExtPub == null || !fExtPub.exists() ? "about:blank" : "file://" + fExtPub.getAbsolutePath(),
+                null, false, nx::run));
+        wGroup.add("W-ext-shared", (wvX, nx) -> loadAndCheck("W-ext-shared",
+                fExtShared == null || !fExtShared.exists() ? "about:blank" : "file://" + fExtShared.getAbsolutePath(),
+                null, false, nx::run));
+        wGroup.add("W-ext-nopkg", (wvX, nx) -> loadAndCheck("W-ext-nopkg",
+                fExtNoPkg == null || !fExtNoPkg.exists() ? "about:blank" : "file://" + fExtNoPkg.getAbsolutePath(),
+                null, false, nx::run));
+        wGroup.add("W-ext-synthpath", (wvX, nx) -> loadAndCheck("W-ext-synthpath",
+                fSynthPath == null || !fSynthPath.exists() ? "about:blank" : "file://" + fSynthPath.getAbsolutePath(),
+                null, false, nx::run));
+        wGroup.add("W-ext-guestpkg", (wvX, nx) -> loadAndCheck("W-ext-guestpkg",
+                fGuestPkg == null || !fGuestPkg.exists() ? "about:blank" : "file://" + fGuestPkg.getAbsolutePath(),
+                null, false, nx::run));
+        wGroup.add("W-big", (wvX, nx) -> loadAndCheck("W-big",
+                fBig == null || !fBig.exists() ? "about:blank" : "file://" + fBig.getAbsolutePath(),
+                null, false, nx::run));
+        wGroup.add("W35a", (wvX, nx) -> loadAndCheck("W35a", fBom == null ? "about:blank"
+                : "file://" + fBom.getAbsolutePath(), null, false, nx::run));
+        wGroup.add("W35b", (wvX, nx) -> loadAndCheck("W35b", "file:///data/local/tmp/wvprobe_nobom.html",
+                null, false, nx::run));
+        wGroup.add("W11", (wvX, nx) -> {
+            W11_MODE = true;
+            loadAndCheck("W11", ff1 == null ? "about:blank" : "file://" + ff1.getAbsolutePath(),
+                    null, true, () -> {
+                        W11_MODE = false;
+                        rec("W11 结束（W11_MODE 已复位），接着跑 W30");
+                        nx.run();
+                    });
+        });
+        wGroup.add("W30", (wvX, nx) -> runW30(ff1, () -> {
+            rec("DONE all experiments (W11 intercepted " + w11InterceptCount + " request(s))");
+            nx.run();
+        }));
+
+        WvRunner eGroup = new WvRunner("E");
+        eGroup.sink(wvSink);
+        eGroup.add("E2", (wvX, nx) -> new WvDataAreaExperiment(this, wvSink).run(wvX, nx::run));
+        eGroup.add("E3", (wvX, nx) -> new WvSymlinkExperiment(this, wvSink).run(wvX, nx::run));
+        eGroup.add("E4", (wvX, nx) -> new WvGaiaShapeExperiment(this, wvSink).run(wvX, nx::run));
+        eGroup.add("E7", (wvX, nx) -> new WvSettingsExperiment(this, wvSink).run(wvX, nx::run));
+        eGroup.add("E8", (wvX, nx) -> new WvChromiumDirsExperiment(this, wvSink).run(wvX, nx::run));
+
+        WvRunner root = new WvRunner("WVP");
+        root.sink(wvSink);
+        root.addGroup(wGroup);
+        root.addGroup(eGroup);
+        // 开关：--es only W2,E8 只跑列出的那一组/项
+        String only = getIntent() == null ? null : getIntent().getStringExtra("only");
+        if (only != null) {
+            wGroup.enableOnly(only);
+            eGroup.enableOnly(only);
+        }
+        root.onDone(() -> {
+            dumpReportToLogcat();
+            status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
+        });
+        root.start(wv);
     }
 
     /**
