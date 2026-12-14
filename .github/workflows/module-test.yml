@@ -133,6 +133,9 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
             "$CORE/observe_filter.cpp" "$CORE/lib_filter.cpp" "$TEST/observe_filter_test.cpp" \
             -o /tmp/observe_filter_test
+          # maps 行解析（2026-12-14）：从 sc_v91_snapshot 内联解析搬出
+          g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
+            "$CORE/maps_line.cpp" "$TEST/maps_line_test.cpp" -o /tmp/maps_line_test
 
       - name: Run golden vectors (path / pattern / spoof / lib-filter)
         working-directory: container
@@ -148,6 +151,7 @@ jobs:
           /tmp/proc_spoof_test
           /tmp/lib_name_test
           /tmp/observe_filter_test
+          /tmp/maps_line_test
 
       # 缓存 pip（lizard 每次安装约 10-20s，缓存后接近 1s）
       - name: Cache pip (lizard)
