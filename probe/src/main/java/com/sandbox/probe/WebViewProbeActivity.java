@@ -22,6 +22,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.sandbox.probe.wv.WvDataAreaExperiment;
+import com.sandbox.probe.wv.WvGaiaShapeExperiment;
 import com.sandbox.probe.wv.WvRealpathExperiment;
 import com.sandbox.probe.wv.WvRunner;
 import com.sandbox.probe.wv.WvSymlinkExperiment;
@@ -422,6 +423,8 @@ public class WebViewProbeActivity extends Activity {
                                                 new WvDataAreaExperiment(this, wvSink).run(wv);
                                                 // E3：symlink 判定 —— 等 E2 跑完（7 条路径 × ~1.5s）再跑
                                                 wv.postDelayed(() -> new WvSymlinkExperiment(this, wvSink).run(wv), 25000);
+                                                // E4：Gaia 形态路径（含 data/user/0/<guest>/files）—— 等 E3 之后
+                                                wv.postDelayed(() -> new WvGaiaShapeExperiment(this, wvSink).run(wv), 45000);
                                                 dumpReportToLogcat();
                                                 status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
                                             });
