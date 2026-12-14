@@ -1,5 +1,10 @@
 # 架构：native 模块的关系与技术路线（2026-11-27 研究）
 
+> **2026-12-14 提示**：本文的「单文件 `native-hook.cpp` 8003 行 / 行号」已过时。
+> 现行结构为**目录化多 TU**（`state/ hooks/ install/ procspoof/ path/ seccomp/… javaio/ diag/ bridge/`，
+> `native-hook.cpp` 已降到 1599 行，T9 后还会更小）→ 见 `docs/设计/设计-native目录化与模块化-20261214.md`。
+> 本文的六层技术路线（PLT patch → path 翻译 → /proc 伪造 → 诊断）仍然成立。
+
 - 回答：`core/hook/src/main/cpp` 现在**怎么工作**、模块之间怎么连、关键过程在哪几个点、插桩怎么插。
 - 实测基线：`native-hook.cpp` **8003 行**（`read` 口径，2026-11-27 复测；插桩 `fb4afc0` 后的数字，之前的 7 935 已过期）。
 - 关联：`设计-native重构与临时适配器.md`、`架构-hook实现现状-代码为准.md`、`架构-C++测试夹具设计.md`

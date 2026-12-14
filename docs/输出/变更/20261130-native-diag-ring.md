@@ -16,7 +16,7 @@
 | 2 | `core/hook/src/main/cpp/native-hook.cpp` | 修改 | v148 ring 的 4 处定义/写入/读取改为 `g_v148_ring`；`#include "core/diag_ring.h"`。循环体、日志文本、`continue` 语义、`CAPPED` 判定**一字未改** |
 | 3 | `core/hook/src/test/cpp/diag_ring_test.cpp` | 新增 | 8 组向量：D1 空环 / D2 publish 门控 / D3 满丢新+CAPPED / D4 drain 一次性+跳过未发布 / D5 reset / D6 并发 reserve / O1 取模覆盖顺序 / O2 reset |
 | 4 | `.github/workflows/module-test.yml` | 修改 | `cpp-core-test` 增加 `-pthread` 编译 `/tmp/diag_ring_test` 并执行 |
-| 5 | `docs/代码镜像/core/hook/cpp/core/diag_ring.md` | 新增 | 四节：职责 / 函数 / 偏差登记 / 约束与坑 + 迁移进度表 |
+| 5 | `docs/代码镜像/core/hook/cpp/core/diag/diag_ring.md` | 新增 | 四节：职责 / 函数 / 偏差登记 / 约束与坑 + 迁移进度表 |
 
 ## 三、为什么按"机制"拆、不按"区块"拆
 

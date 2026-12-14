@@ -32,7 +32,7 @@
 | **native GOT patch 覆盖范围** | ⚠️ **默认只覆盖 app 库 + 加载入口两符号** | `openDiag=0` + `LibAllowDefaults` 空 ⇒ 其它系统库不 patch；加载监视 M1/M2 例外：`libdl.__loader_android_dlopen_ext` + `libart.android_dlopen_ext` |
 | **patch 时机（F1+F2，2026-12-04）** | ✅ **`dlopen` 返回点同步 patch 单库** | 尾匹配定位 + `try_lock`（拿不到锁退化异步）；`sync_patch=9~10`、`sync_slow=0`（单库 <5ms）。**`late_passes` 仍 19~34** —— 非 ELF 路径（`.dex/.oat`）尾匹配失败后各投一趟异步，待 **F3**（非 ELF 后缀 skip）。见 `计划-patch损耗优化.md`、`代码镜像/core/hook/cpp/seccomp.md` |
 | **GOT patch 崩溃（`d_ptr` 未重定位）** | ✅ **已修（A）** | `p < base → p + base` 归一化 + 256MB 窗口校验 + `patch skip: unrelocated` 诊断；真机 `unrelocated=0`（是修对而非跳过），探针零崩溃。见 `../输出/记录/记录-20261130-A-B双路线真机对照.md` |
-| **GOT patch 纯逻辑已下沉 `core/got_patch`** | ✅ **R2-6（`9945ea1`）** | `fix_dyn_ptr` / `ptr_in_window` / `parse_dynamic` 可 host 测（G1–G7）；合并原 `ns_fix_dyn_ptr` + `ns_dyn_ptr_ok` + `rebase_ptr` 三份等价实现；**执行层（mprotect/写 GOT/屏障）仍留 native-hook**；遍历段待 R2-6b。见 `../代码镜像/core/hook/cpp/core/got_patch.md` |
+| **GOT patch 纯逻辑已下沉 `core/got_patch`** | ✅ **R2-6（`9945ea1`）** | `fix_dyn_ptr` / `ptr_in_window` / `parse_dynamic` 可 host 测（G1–G7）；合并原 `ns_fix_dyn_ptr` + `ns_dyn_ptr_ok` + `rebase_ptr` 三份等价实现；**执行层（mprotect/写 GOT/屏障）仍留 native-hook**；遍历段待 R2-6b。见 `../代码镜像/core/hook/cpp/core/lib/got_patch.md` |
 | **`.rela.dyn`（`DT_RELA`）遍历** | ✅ **已补（`04df55c` 起）** | `hook-syms.log` 增 `jmprel=<n> rela_dyn=<n>`；与 `DT_JMPREL` 共用打槽逻辑 |
 | **GOT 写后内存屏障** | ⚠️ 未加（评估为非必需） | 实测屏障类调用全 0 命中；GOT 是数据经 `blr` 间接跳转，`__builtin___clear_cache` 非必需（见计划 §四"已否决"） |
 | **加载监视（`System.loadLibrary`）** | ✅ **已生效（M1/M2）** | `hook-syms.log` 有 `load monitor allow libdl/libart` + `hit` 行；`applied=2→3`、`slots=17→29` |

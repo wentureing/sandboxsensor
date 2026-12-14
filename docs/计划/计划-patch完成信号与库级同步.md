@@ -3,7 +3,7 @@
 - 状态：**设计完成，本轮不实现**（用户 2026-12-01 决定：本轮迭代结束后再执行）
 - 背景：探针 `N07/N09` 在多 guest 场景只能 `skipped`；根因是"patch 完成"这件事**没有可靠信号**，
   且 guest 调用 `open` 时可能早于 patch
-- 相关：`变更-20261201-patch-pass-debounce.md`、`代码镜像/core/hook/cpp/core/got_patch.md`
+- 相关：`变更-20261201-patch-pass-debounce.md`、`代码镜像/core/hook/cpp/core/lib/got_patch.md`
 
 ## 一、问题陈述
 

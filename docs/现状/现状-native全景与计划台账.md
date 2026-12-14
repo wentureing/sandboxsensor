@@ -1,5 +1,20 @@
 # 现状：native 全景与计划台账（2026-11-27 整理）
 
+> **2026-12-14 重大更新（目录化重构，T0–T8c 已完成）** —— 下面正文是 11-27 的口径（单文件 7886 行），**已过时**；
+> 现行结构以 `docs/设计/设计-native目录化与模块化-20261214.md` 为准：
+>
+> | 项 | 2026-12-14 现状 |
+> | --- | --- |
+> | `native-hook.cpp` | **1599 行**（原 8543）——只剩 33 个 JNI 导出 + 少量 glue；T9 还要搬进 `bridge/` |
+> | 目录 | `state/ bridge/ hooks/ install/ procspoof/ path/ seccomp/{filter,handler,arm,segvw,notify}/ javaio/ diag/ bridge/ log.h` |
+> | 纯逻辑 `core/` | `core/path/` `core/proc/` `core/lib/` `core/diag/`（二级目录） |
+> | 搬运方式 | 函数体逐字照搬（只去 `static`）；每批 `native-map --compare` 缺失 0 + `native-syntax` → `container-build` |
+> | 真机验证 | `docs/输出/记录/记录-20261214-目录化重构后实机测试.md`（探针 all：ok 96 / fail 5（均为已知）/ skipped 6；via 正常） |
+> | 下一步 | **T9 `bridge/`**（33 个 JNI 导出 → `bridge_common/redirect/seccomp/java_io/install.cpp`） |
+>
+> 新增工具：`tools/analyze/native-map.mjs`（结构观测 + `--compare` 守卫）、`tools/lint/check-cpp-includes.mjs`
+> （引号 include + CMake 覆盖检查，毫秒级）、CI `native-syntax.yml`（NDK clang++ `-fsyntax-only`，<1 分钟，**容器编译前先跑**）。
+
 - 回答：**native 这块现在是什么样、文档里都写了什么、计划执行到哪一步、下一步按什么顺序做。**
 - 用途：接手 / 改 native 之前只读这一篇就能定方向；细节仍回原文（见 §六）。
 - 口径：行数用 `read` 口径；符号/导出用 `grep JNIEXPORT` 与 `tools/lint/check-jni-contract.mjs` 实测。
