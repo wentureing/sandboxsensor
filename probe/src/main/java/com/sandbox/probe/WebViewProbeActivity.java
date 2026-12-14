@@ -24,6 +24,7 @@ import android.widget.TextView;
 import com.sandbox.probe.wv.WvDataAreaExperiment;
 import com.sandbox.probe.wv.WvRealpathExperiment;
 import com.sandbox.probe.wv.WvRunner;
+import com.sandbox.probe.wv.WvSymlinkExperiment;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -417,12 +418,10 @@ public class WebViewProbeActivity extends Activity {
                                             runW30(ff1, () -> {
                                                 rec("DONE all experiments (W11 intercepted " + w11InterceptCount + " request(s))");
                                                 // E2：data 区假设 —— 7 条路径对比 content-type（在 W 系列结束后串行跑）
-                                                new WvDataAreaExperiment(this, new WvRunner.Sink() {
-                                                    @Override
-                                                    public void onLine(String line) {
-                                                        rec(line);
-                                                    }
-                                                }).run(wv);
+                                                final WvRunner.Sink wvSink = line -> rec(line);
+                                                new WvDataAreaExperiment(this, wvSink).run(wv);
+                                                // E3：symlink 判定 —— 等 E2 跑完（7 条路径 × ~1.5s）再跑
+                                                wv.postDelayed(() -> new WvSymlinkExperiment(this, wvSink).run(wv), 25000);
                                                 dumpReportToLogcat();
                                                 status.setText("✅ 全部实验完成 —— 可长按下方文字复制");
                                             });
