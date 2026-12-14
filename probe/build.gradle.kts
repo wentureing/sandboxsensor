@@ -43,8 +43,12 @@ android {
         applicationId = "com.sandbox.probe"
         minSdk = 30
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.22"
+        // 2026-12-14：版本号不再写死 —— 此前恒为 23/1.22，装了新版也看不出来。
+        // versionName 带 7 位 sha，versionCode 用 CI run 号（+100 保证大于旧值 23）。
+        val probeSha = System.getenv("GITHUB_SHA")?.take(7) ?: "dev"
+        val probeRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = probeRun?.plus(100) ?: 23
+        versionName = "1.22-$probeSha"
 
         if (probeAbi != "universal") {
             ndk {
