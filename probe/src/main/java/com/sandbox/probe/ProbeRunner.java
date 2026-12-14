@@ -1092,7 +1092,9 @@ public final class ProbeRunner {
 
     /**
      * H8：patch pass 是否过量（读 hook stats 的 late_passes / late_libs / libs / patch_merged）。
-     * 去抖前实测 44 趟只新增 3 个库（93% 空跑），故判据取 late_passes ≤ 8。
+     * 判据（2026-12-14 修，见 记录-20261205-彻底卸载流程与干净基线）：`late_passes` 含 Kotlin 的 20s 兜底轮询，
+     * 不是去抖效果的真实度量；**判据改看 `patch_pass`**（异步 patch 线程实际执行趟数），
+     * `late_passes` 仍写入 summary 供对照。容器过旧（无 patch_pass 字段）时退回旧判据。
      */
     private void probePatchPasses() {
         put("H8.patch_passes", "native", "patch pass 次数与空跑率（读 hook stats）", () -> {
@@ -1108,14 +1110,16 @@ public final class ProbeRunner {
             final int added = intField(line, "late_libs");
             final int scanned = intField(line, "libs");
             final int merged = intField(line, "patch_merged");
+            final int patchPass = intField(line, "patch_pass");
             if (passes < 0 || added < 0) {
                 throw new IllegalStateException("hook stats 缺少 late_passes/late_libs 字段（容器过旧）");
             }
-            final int idle = Math.max(0, passes - added);
-            final String summary = "passes=" + passes + " libs_added=" + added
-                    + " scanned=" + scanned + " merged=" + merged
-                    + " idle=" + idle + "/" + passes;
-            if (passes > 8) {
+            final int judged = patchPass >= 0 ? patchPass : passes;
+            final int idle = Math.max(0, judged - added);
+            final String summary = "passes=" + passes + " patch_pass=" + patchPass
+                    + " libs_added=" + added + " scanned=" + scanned + " merged=" + merged
+                    + " idle=" + idle + "/" + judged;
+            if (judged > 8) {
                 throw new IllegalStateException("pass 过多（去抖未生效？）: " + summary);
             }
             return summary;
