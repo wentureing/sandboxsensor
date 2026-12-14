@@ -12,6 +12,7 @@
 | 签名 | 作用 |
 | --- | --- |
 | `bool caller_is_observe_lib(const char* caller_basename, const char* allow_libs_csv)` | 基名是否命中 csv（子串匹配，复用 `libfilter::list_matches`）；null / 空均 false |
+| `bool path_is_observe(const char* path, const char* allow_paths_csv)` | 路径是否属于要记录的观测路径（`wv_read_trace` 用，如 `wvprobe`） |
 
 ## 偏差登记
 
