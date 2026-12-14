@@ -49,6 +49,7 @@
 | **3** | **maps 探针（M-1）**：`ProbeMapsActivity` 只读测量 | 探针 | 设计就绪（`计划-SDK行为测试靶.md` §七） | 极小 |
 | **4** | **CI 门禁 G1/G2/G4**：`ref` 必填 / 白名单 / 产物名断言 | CI | `设计-分支治理与CI门禁-20261213.md` §三 | 小 |
 | **5** | **H1 实验**：给 `libapminsighta.so` 加 patch 排除 | native | 唯一能定 deepseek 崩因（`调研-20261213-Gaia容器技术与deepseek差异.md` §4.2） | 1 次构建 |
+| **6** | **WebView 本地文件根因验证（P0）**：补通探针 W31（WebView 内部 `ContextUtils.getApplicationContext()` 是 guest 还是容器） | 探针 | 见 `计划-WebView本地根因-ContextUtils-20261214.md`（路径/settings/dataDir 均已否） | 小（1 次探针构建） |
 
 ### 0.2.2 需决策或中等成本
 
