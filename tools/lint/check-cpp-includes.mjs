@@ -50,3 +50,30 @@ if (missing.length) {
   process.exit(1);
 }
 console.log(`✓ cpp include 路径全部可解析（${files.length} 个文件）`);
+
+// ---- CMake 源列表覆盖（#270 教训：path/redirect.cpp 漏登记 → ld undefined symbol）----
+const cmakePath = path.join(CPP, 'CMakeLists.txt');
+if (fs.existsSync(cmakePath)) {
+  const cm = fs.readFileSync(cmakePath, 'utf8');
+  const listed = new Set(
+    [...cm.matchAll(/^\s*([A-Za-z0-9_/-]+\.cpp)\s*$/gm)].map((m) => m[1]),
+  );
+  // native-hook.cpp 在 CMakeLists 的行首有缩进；正则已覆盖。这里再算一次磁盘上的 cpp
+  const onDisk = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.cpp')) onDisk.push(path.relative(CPP, p).split(path.sep).join('/'));
+    }
+  })(CPP);
+  const notListed = onDisk.filter((f) => !listed.has(f));
+  const listedMissing = [...listed].filter((f) => !fs.existsSync(path.join(CPP, f)));
+  if (notListed.length || listedMissing.length) {
+    console.error(`✗ CMakeLists 源列表与磁盘不一致：磁盘未登记 ${notListed.length}，登记了但不存在 ${listedMissing.length}`);
+    for (const f of notListed) console.error(`  + 未登记: ${f}`);
+    for (const f of listedMissing) console.error(`  - 不存在: ${f}`);
+    process.exit(1);
+  }
+  console.log(`✓ CMakeLists 源列表覆盖全部 ${onDisk.length} 个 .cpp`);
+}
