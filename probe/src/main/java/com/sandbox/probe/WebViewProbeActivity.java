@@ -346,6 +346,8 @@ public class WebViewProbeActivity extends Activity {
         final File fSynthPath = prepSyntheticDataDirFile();
         // W41（2026-12-14）：javaIo 缺陷面探测（需 debug.nextvm.javaIo=1）
         probeJavaIoGaps();
+        // W42（2026-12-15）：新增/修正的 javaIo API 探针
+        probeJavaIoNewApis();
         // ① 发起路径 = 真实路径 + **guest 包名** —— 检验嗅探是否只针对宿主包名
         final File fGuestPkg = prepAt("/storage/emulated/0/vsandbox/com.sandbox.probe/wvprobe_gp.html");
         // W-big（2026-11-28）：真实路径 + 8MB 大文件 —— 读取成功且耗时，宿主可用 /proc/<pid>/fd
@@ -706,6 +708,99 @@ public class WebViewProbeActivity extends Activity {
             rec("W41 canRead=" + f4.canRead() + " canWrite=" + f4.canWrite() + " canExecute=" + f4.canExecute());
         } catch (Throwable t) {
             rec("W41 canRead FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    /**
+     * W42（2026-12-15）：javaIo 新增/修正 API 的探针（需 debug.nextvm.javaIo=1）。
+     * 覆盖：File.delete→Linux.remove、Os.chmod/chmod、Os.symlink+readlink、Os.link、
+     * getSpace0（free/usable/total）、以及反射列 UnixFileSystem/Linux 的 native 名单。
+     */
+    private void probeJavaIoNewApis() {
+        final File dir = new File(getDataDir(), "files");
+        rec("W42 dir=" + dir.getAbsolutePath() + " exists=" + dir.exists());
+        // 1) File.delete() → Linux.remove
+        try {
+            File f = new File(dir, "wvprobe_j2del.txt");
+            FileOutputStream o = new FileOutputStream(f);
+            o.write("del".getBytes("UTF-8"));
+            o.close();
+            boolean e0 = f.exists();
+            boolean del = f.delete();
+            rec("W42 delete existsBefore=" + e0 + " delete=" + del + " existsAfter=" + f.exists());
+        } catch (Throwable t) {
+            rec("W42 delete FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 2) chmod（android.system.Os.chmod → Linux.chmod）
+        try {
+            File f = new File(dir, "wvprobe_j2chmod.txt");
+            FileOutputStream o = new FileOutputStream(f);
+            o.write("m".getBytes("UTF-8"));
+            o.close();
+            android.system.Os.chmod(f.getAbsolutePath(), 0600);
+            rec("W42 Os.chmod(0600) OK canWrite=" + f.canWrite() + " len=" + f.length());
+        } catch (Throwable t) {
+            rec("W42 chmod FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 3) symlink + readlink
+        try {
+            File target = new File(dir, "wvprobe_j2symt.txt");
+            FileOutputStream o = new FileOutputStream(target);
+            o.write("s".getBytes("UTF-8"));
+            o.close();
+            File lnk = new File(dir, "wvprobe_j2syml");
+            if (lnk.exists()) lnk.delete();
+            android.system.Os.symlink(target.getAbsolutePath(), lnk.getAbsolutePath());
+            String got = android.system.Os.readlink(lnk.getAbsolutePath());
+            rec("W42 symlink+readlink OK link=" + lnk.getAbsolutePath() + " readlink=" + got);
+        } catch (Throwable t) {
+            rec("W42 symlink/readlink FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 4) hard link
+        try {
+            File a = new File(dir, "wvprobe_j2ha.txt");
+            FileOutputStream o = new FileOutputStream(a);
+            o.write("h".getBytes("UTF-8"));
+            o.close();
+            File b = new File(dir, "wvprobe_j2hb.txt");
+            if (b.exists()) b.delete();
+            android.system.Os.link(a.getAbsolutePath(), b.getAbsolutePath());
+            rec("W42 link OK a.exists=" + a.exists() + " b.exists=" + b.exists() + " blen=" + b.length());
+        } catch (Throwable t) {
+            rec("W42 link FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 5) getSpace0（free/usable/total）
+        try {
+            rec("W42 space free=" + dir.getFreeSpace() + " usable=" + dir.getUsableSpace()
+                    + " total=" + dir.getTotalSpace());
+        } catch (Throwable t) {
+            rec("W42 space FAIL: " + t.getClass().getSimpleName());
+        }
+        // 6) 反射 native 名单（对照用）
+        try {
+            Class<?> ufs = Class.forName("java.io.UnixFileSystem");
+            StringBuilder sb = new StringBuilder();
+            for (java.lang.reflect.Method m : ufs.getDeclaredMethods()) {
+                if (java.lang.reflect.Modifier.isNative(m.getModifiers())) sb.append(m.getName()).append(' ');
+            }
+            rec("W42 UFS natives: " + sb);
+        } catch (Throwable t) {
+            rec("W42 UFS reflect FAIL: " + t.getClass().getSimpleName());
+        }
+        try {
+            Class<?> linux = Class.forName("libcore.io.Linux");
+            StringBuilder sb = new StringBuilder();
+            for (java.lang.reflect.Method m : linux.getDeclaredMethods()) {
+                if (!java.lang.reflect.Modifier.isNative(m.getModifiers())) continue;
+                String n = m.getName();
+                if (n.equals("open") || n.equals("access") || n.equals("stat") || n.equals("lstat")
+                        || n.equals("fstat") || n.equals("mkdir") || n.equals("unlink") || n.equals("remove")
+                        || n.equals("rename") || n.equals("chmod") || n.equals("link")
+                        || n.equals("symlink") || n.equals("readlink")) sb.append(n).append(' ');
+            }
+            rec("W42 Linux natives(known): " + sb);
+        } catch (Throwable t) {
+            rec("W42 Linux reflect FAIL: " + t.getClass().getSimpleName());
         }
     }
 
