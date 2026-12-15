@@ -18,3 +18,5 @@ RegisterNatives 装配：`install_java_io_hooks`（Linux 8 个 + UnixFileSystem 
 ## 约束与坑
 
 两种类都通过 `find_class_via_forname` 获取（unix 类走 boot classloader）。
+
+> **2026-12-15**：ufsMethods 增加 \delete0\ / \setPermission0\ / \getSpace\ 3 条（骨架注册；签名待首次真机验证确认）。

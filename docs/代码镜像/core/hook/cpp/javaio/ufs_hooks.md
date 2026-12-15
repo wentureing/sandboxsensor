@@ -27,3 +27,5 @@
 ## 约束与坑
 
 `::open` 需 `<fcntl.h>`（文件顶部已有）。
+
+> **2026-12-15 骨架**：新增 \hooked_ufs_delete0\ / \hooked_ufs_setPermission0\ / \hooked_ufs_getSpace\（W41 实测缺口；函数体为 \//TODO\ 占位，返回 AOSP 失败值），对应 \install.cpp\ 的 ufsMethods 3 条注册。
