@@ -390,8 +390,8 @@ public class WebViewProbeActivity extends Activity {
     private static String maskId(String v) {
         if (v == null) return "null";
         if (v.isEmpty()) return "";
+        if (v.length() <= 6) return v;   // 短值（权限码/计数/布尔）直接显示
         int n = v.length();
-        if (n <= 4) return "len" + n + ":****";
         return "len" + n + ":" + v.substring(0, 2) + "****" + v.substring(n - 2);
     }
 
@@ -420,12 +420,67 @@ public class WebViewProbeActivity extends Activity {
         }
     }
 
+    /** 厂商 OAID 通道可探测性（2026-12-15）：resolveService / bind / provider。 */
+    private void oaidProbe() {
+        rec("OAID begin");
+        oaidTry("msa", "com.mdid.msa", "com.mdid.msa", "com.mdid.msa.service.MsaIdService", "com.mdid.msa.action.bindto.service");
+        oaidTry("huawei", "com.huawei.hwid", null, null, "com.uodis.opendevice.OPENIDS_SERVICE");
+        oaidTry("heytap", "com.heytap.openid", "com.heytap.openid", "com.heytap.openid.IdentifyService", "action.com.heytap.openid.OPEN_ID_SERVICE");
+        oaidTry("samsung", "com.samsung.android.deviceidservice", "com.samsung.android.deviceidservice", "com.samsung.android.deviceidservice.DeviceIdService", null);
+        oaidTry("zui", "com.zui.deviceidservice", "com.zui.deviceidservice", "com.zui.deviceidservice.DeviceidService", null);
+        oaidTry("vivo-vms", "com.vivo.vms", null, null, null);
+        oaidTryContent("meizu", "com.meizu.flyme.openidsdk");
+        oaidTryContent("nubia", "cn.nubia.identity");
+        idCall("perm.oplus.ocs.third", () -> String.valueOf(checkSelfPermission("com.oplus.ocs.permission.third")));
+        idCall("perm.asus.msa.SupplementaryDID", () -> String.valueOf(checkSelfPermission("com.asus.msa.SupplementaryDID.ACCESS")));
+        rec("OAID end");
+    }
+
+    private void oaidTry(String tag, String pkg, String compPkg, String compCls, String action) {
+        try {
+            Intent i = new Intent();
+            if (action != null) i.setAction(action);
+            if (compCls != null) i.setClassName(compPkg, compCls);
+            else i.setPackage(pkg);
+            android.content.pm.ResolveInfo ri = getPackageManager().resolveService(i, 0);
+            rec("OAID " + tag + " resolveService=" + (ri == null || ri.serviceInfo == null
+                    ? "null" : (ri.serviceInfo.packageName + "/" + ri.serviceInfo.name)));
+            boolean bound = false;
+            try {
+                bound = bindService(i, new android.content.ServiceConnection() {
+                    public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { }
+                    public void onServiceDisconnected(android.content.ComponentName n) { }
+                }, Context.BIND_AUTO_CREATE);
+                if (bound) {
+                    try { unbindService(this); } catch (Throwable ignore) { }
+                }
+            } catch (Throwable t) {
+                rec("OAID " + tag + " bind EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+            rec("OAID " + tag + " bind=" + bound);
+        } catch (Throwable t) {
+            rec("OAID " + tag + " EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private void oaidTryContent(String tag, String authority) {
+        try {
+            android.content.ContentProviderClient c =
+                    getContentResolver().acquireUnstableContentProviderClient(android.net.Uri.parse("content://" + authority));
+            rec("OAID " + tag + " provider=" + (c == null ? "null" : "open"));
+            if (c != null) c.close();
+        } catch (Throwable t) {
+            rec("OAID " + tag + " provider EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
     private void runAll(LinearLayout root) {
         // 0) 容器版本（结果依赖容器实现了哪些 hook，必须与版本绑定，不能写死预期）
         probeContainerVersion();
-        // 0.5) 关键设备身份/包可见性快照（2026-12-15）：默认 Activity 自带（Gaia 无命令行也能出）
+        // 0.5) 关键设备身份/包可见性/厂商 OAID 通道快照（2026-12-15）：默认 Activity 自带（Gaia 无命令行也能出）
         probeIdentityKey();
         probePackageKey();
+        oaidProbe();
         // 0) 静态检查：Context / Assets / MIME 表
         // 1) 先做不依赖 WebView 的静态检查
         probeMimeTables();
