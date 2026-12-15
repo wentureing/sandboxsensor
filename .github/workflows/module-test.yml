@@ -137,9 +137,10 @@ jobs:
           # maps 行解析（2026-12-14）：从 sc_v91_snapshot 内联解析搬出
           g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
             "$CORE/proc/maps_line.cpp" "$TEST/maps_line_test.cpp" -o /tmp/maps_line_test
-          # PathGateway（2026-12-15）：normalize / terminal / hidden 子树
+          # PathGateway（2026-12-15）：normalize / terminal / hidden 子树 / 规则 MAP
           g++ -std=c++17 -Wall -Wextra -Werror=return-type -O1 -I "$CORE" \
-            "$CORE/path/gateway.cpp" "$TEST/gateway_test.cpp" -o /tmp/gateway_test
+            "$CORE/path/gateway.cpp" "$CORE/path/path_rules.cpp" "$CORE/path/path_pattern.cpp" \
+            "$TEST/gateway_test.cpp" -o /tmp/gateway_test
 
       - name: Run golden vectors (path / pattern / spoof / lib-filter)
         working-directory: container
