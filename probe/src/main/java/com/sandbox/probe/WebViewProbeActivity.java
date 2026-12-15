@@ -255,44 +255,126 @@ public class WebViewProbeActivity extends Activity {
 
     // ---------------------------------------------------------------- 主流程（主线程）
 
-    /** 关键设备身份快照（2026-12-15）：默认 Activity 直接跑，输出到 W 级 logcat（Gaia 用）。 */
+    /** 设备身份全量快照（2026-12-15 扩充）：默认 Activity 直接跑，输出到 W 级 logcat（Gaia 用）。 */
     private void probeIdentityKey() {
-        rec("ID begin sdk=" + Build.VERSION.SDK_INT);
+        rec("ID begin sdk=" + Build.VERSION.SDK_INT + " target=" + getApplicationInfo().targetSdkVersion);
+        // 权限状态（先记录，解释后面的 SecurityException）
+        idCall("perm.READ_PHONE_STATE", () -> String.valueOf(checkSelfPermission("android.permission.READ_PHONE_STATE")));
+        idCall("perm.READ_PHONE_NUMBERS", () -> String.valueOf(checkSelfPermission("android.permission.READ_PHONE_NUMBERS")));
+        idCall("perm.READ_SMS", () -> String.valueOf(checkSelfPermission("android.permission.READ_SMS")));
+        idCall("perm.ACCESS_FINE_LOCATION", () -> String.valueOf(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")));
+        // Settings
         try {
-            String a = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
-            rec("ID secure.ANDROID_ID=" + maskId(a));
+            rec("ID secure.ANDROID_ID=" + maskId(Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID)));
         } catch (Throwable t) {
             rec("ID secure.ANDROID_ID EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
-        rec("ID build MODEL=" + Build.MODEL + " BRAND=" + Build.BRAND
-                + " MANUFACTURER=" + Build.MANUFACTURER + " DEVICE=" + Build.DEVICE);
+        idCall("secure.android_id_raw", () -> maskId(Settings.Secure.getString(getContentResolver(), "android_id")));
+        idCall("secure.bluetooth_address", () -> maskId(Settings.Secure.getString(getContentResolver(), "bluetooth_address")));
+        idCall("global.DEVICE_NAME", () -> maskId(Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME)));
+        idCall("global.ADB_ENABLED", () -> String.valueOf(Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, -1)));
+        // Build
+        rec("ID build MODEL=" + Build.MODEL + " BRAND=" + Build.BRAND + " MANUFACTURER=" + Build.MANUFACTURER
+                + " DEVICE=" + Build.DEVICE + " PRODUCT=" + Build.PRODUCT + " BOARD=" + Build.BOARD
+                + " HARDWARE=" + Build.HARDWARE);
+        rec("ID build HOST=" + Build.HOST + " ID=" + Build.ID + " DISPLAY=" + Build.DISPLAY + " TAGS=" + Build.TAGS
+                + " TYPE=" + Build.TYPE + " BOOTLOADER=" + Build.BOOTLOADER + " RADIO=" + Build.RADIO);
         rec("ID build FINGERPRINT=" + Build.FINGERPRINT);
+        rec("ID build VERSION RELEASE=" + Build.VERSION.RELEASE + " CODENAME=" + Build.VERSION.CODENAME
+                + " INCREMENTAL=" + Build.VERSION.INCREMENTAL + " SECURITY_PATCH=" + Build.VERSION.SECURITY_PATCH);
+        rec("ID build ABIS=" + java.util.Arrays.toString(Build.SUPPORTED_ABIS));
         rec("ID build SERIAL=" + Build.SERIAL);
-        try {
-            rec("ID build.getSerial=" + maskId(Build.getSerial()));
-        } catch (Throwable t) {
-            rec("ID build.getSerial EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
-        }
+        idCall("build.getSerial", () -> maskId(Build.getSerial()));
+        // 内核/启动标识
+        idCall("proc.boot_id", () -> readSmallFile("/proc/sys/kernel/random/boot_id"));
+        idCall("proc.version", () -> readSmallFile("/proc/version"));
+        // Telephony
         try {
             TelephonyManager tm = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
             if (tm == null) {
                 rec("ID telephony service=null");
-                rec("ID end");
-                return;
+            } else {
+                rec("ID telephony simState=" + tm.getSimState() + " phoneType=" + tm.getPhoneType()
+                        + " netOp=" + tm.getNetworkOperator() + " netOpName=" + tm.getNetworkOperatorName()
+                        + " simOp=" + tm.getSimOperator() + " simOpName=" + tm.getSimOperatorName()
+                        + " simCountry=" + tm.getSimCountryIso() + " netCountry=" + tm.getNetworkCountryIso());
+                idCall("telephony.getImei", () -> tm.getImei());
+                idCall("telephony.getMeid", () -> tm.getMeid());
+                idCall("telephony.getDeviceId", () -> tm.getDeviceId());
+                idCall("telephony.getSubscriberId", () -> tm.getSubscriberId());
+                idCall("telephony.getSimSerialNumber", () -> tm.getSimSerialNumber());
+                idCall("telephony.getLine1Number", () -> tm.getLine1Number());
+                idCall("telephony.simCarrierId", () -> String.valueOf(tm.getSimCarrierId()));
+                idCall("telephony.simSpecificCarrierId", () -> String.valueOf(tm.getSimSpecificCarrierId()));
+                idCall("telephony.networkType", () -> String.valueOf(tm.getDataNetworkType()));
+                idCall("telephony.phoneCount", () -> String.valueOf(tm.getPhoneCount()));
+                idCall("telephony.activeModemCount", () -> String.valueOf(tm.getActiveModemCount()));
+                for (int s = 0; s < 2; s++) {
+                    final int slot = s;
+                    idCall("telephony.getImei[slot=" + slot + "]", () -> tm.getImei(slot));
+                }
             }
-            rec("ID telephony simState=" + tm.getSimState() + " phoneType=" + tm.getPhoneType()
-                    + " netOp=" + tm.getNetworkOperator() + " simOp=" + tm.getSimOperator());
-            idCall("telephony.getImei", () -> tm.getImei());
-            idCall("telephony.getMeid", () -> tm.getMeid());
-            idCall("telephony.getDeviceId", () -> tm.getDeviceId());
-            idCall("telephony.getSubscriberId", () -> tm.getSubscriberId());
-            idCall("telephony.getSimSerialNumber", () -> tm.getSimSerialNumber());
-            idCall("telephony.getLine1Number", () -> tm.getLine1Number());
-            rec("ID telephony phoneCount=" + tm.getPhoneCount() + " activeModemCount=" + tm.getActiveModemCount());
         } catch (Throwable t) {
             rec("ID telephony EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
+        // 订阅信息
+        idCall("sub.defaultDataSubId", () -> String.valueOf(android.telephony.SubscriptionManager.getDefaultDataSubscriptionId()));
+        idCall("sub.defaultVoiceSubId", () -> String.valueOf(android.telephony.SubscriptionManager.getDefaultVoiceSubscriptionId()));
+        // Wifi / 网络接口
+        idCall("wifi.mac", () -> wifiMac());
+        idCall("netif.macs", () -> netifMacs());
+        // OAID 厂商服务（包可见性 + 是否存在）
+        for (String p : new String[]{
+                "com.mdid.msa", "com.huawei.hwid", "com.heytap.openid", "com.samsung.deviceidservice",
+                "com.zui.deviceidservice", "com.meizu.flyme.openidsdk", "cn.nubia.identity",
+                "com.vivo.vms", "com.google.android.gms", "com.tencent.mm"
+        }) {
+            pkgCall(p);
+        }
         rec("ID end");
+    }
+
+    private static String readSmallFile(String path) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(path)) {
+            byte[] b = new byte[128];
+            int n = in.read(b);
+            if (n <= 0) return "";
+            String s = new String(b, 0, n, "UTF-8").trim();
+            return s.length() > 100 ? s.substring(0, 100) : s;
+        } catch (Throwable t) {
+            return "EX:" + t.getClass().getSimpleName();
+        }
+    }
+
+    private String wifiMac() {
+        android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wm == null) return "null";
+        android.net.wifi.WifiInfo wi = wm.getConnectionInfo();
+        return wi == null ? "null" : maskId(wi.getMacAddress());
+    }
+
+    private String netifMacs() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            java.util.Enumeration<java.net.NetworkInterface> es = java.net.NetworkInterface.getNetworkInterfaces();
+            if (es == null) return "null";
+            while (es.hasMoreElements()) {
+                java.net.NetworkInterface ni = es.nextElement();
+                byte[] mac = ni.getHardwareAddress();
+                if (mac != null && mac.length > 0) {
+                    StringBuilder m = new StringBuilder();
+                    for (int i = 0; i < mac.length; i++) {
+                        if (i > 0) m.append(':');
+                        m.append(String.format("%02x", mac[i]));
+                    }
+                    sb.append(ni.getName()).append('=').append(maskId(m.toString())).append(';');
+                }
+            }
+            return sb.length() == 0 ? "(none)" : sb.toString();
+        } catch (Throwable t) {
+            return "EX:" + t.getClass().getSimpleName();
+        }
     }
 
     private interface IdSupplier { String get() throws Throwable; }
