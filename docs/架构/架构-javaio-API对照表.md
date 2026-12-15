@@ -20,7 +20,7 @@
 | `stat/lstat(String) → StructStat` | ✅ `hooked_java_linux_stat/lstat` | ✅（StructStat 由 `java_io_make_struct_stat` 填） | |
 | `fstat(FileDescriptor) → StructStat` | ✅ `hooked_java_linux_fstat` | ✅ | |
 | `chmod(String,int) → void` | ✅ `hooked_java_linux_chmod`（2026-12-15 补） | ✅ | |
-| `link(String,String) → void` | ✅ `hooked_java_linux_link`（2026-12-15 补） | ✅ | via 启动日志里曾见 `link failed: EACCES`（未 hook 时） |
+| `link(String,String) → void` | ✅ `hooked_java_linux_link`（2026-12-15 补） | ✅ 实现对齐；**平台仍返 EACCES**：W42 实测 `Os.link` 翻译后路径正确（debug-trace #68 目标在沙箱内）但 `::link` 得 errno=13 → 系统/SELinux 对 app 硬链接的既有拒绝，不是容器缺陷 | via 启动日志里的 `link failed: EACCES` 同源 |
 | `symlink(String,String) → void` | ✅ `hooked_java_linux_symlink`（2026-12-15 补） | ✅ | |
 | `readlink(String) → String` | ✅ `hooked_java_linux_readlink`（2026-12-15 补） | ⚠️ 语义对齐但**返回沙箱真实目标**（泄露面，待评估） | M12 旧账 |
 | `openat` / `openat64` | ❌ 未 hook | — | 缺口（`openat` 有真实调用方时再补） |
@@ -52,7 +52,7 @@
 ## 三、未覆盖的 Java 层族（记录在册，非本轮）
 | 族 | 状态 |
 | --- | --- |
-| `sun.nio.fs.UnixNativeDispatcher`（NIO2 `Files/Paths`，38 个 native） | ❌ 0/38（`W41 NIO2 Files.write` → NoSuchFileException） |
+| `sun.nio.fs.UnixNativeDispatcher`（NIO2 `Files/Paths`，38 个 native，全部 `long pathAddress`=NativeBuffer） | ❌ 未接入；2026-12-15 建**最小集骨架** `javaio/nio2_hooks.cpp`（open0/stat1/lstat0/mkdir0/unlink0/readlink0 全 //TODO，未注册 RegisterNatives） |
 | `java.io.File` 的其它 native（rename0 已在 AOSP 移除走 `Linux.rename`，已覆盖） | — |
 
 ## 四、维护规则
