@@ -439,10 +439,90 @@ jobs:
   #   2) ProcessSlotsScreen 的 `sealed Effect` 未 when 就取 message。
   # 只编译、不跑测试、不打包；缓存命中时 ~1–2 分钟。
   # 需要更快跑 core 测试时可传 compile_app=false 跳过本 job。
+  # 2026-12-15：轻量缓存预热 job —— 只把 Android SDK + Gradle home 写进共享缓存 key（不编译/不跑测试）。
+  # matrix 与 compile-app 都 `needs: cache-warm`：直接命中共享缓存，且不必等更慢的 compile-app。
+  cache-warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout container source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo || 'wentureing/ShitJumpingVM' }}
+          ref: ${{ inputs.ref || 'main' }}
+          path: container
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Cache Android SDK (shared with container build)
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: .android-sdk
+          key: sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-${{ env.CACHE_EPOCH }}
+          restore-keys: |
+            sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-
+
+      - name: Install Android SDK components
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDKMAN="$(ls -1 /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)"
+          if [ -z "${SDKMAN:-}" ] || [ ! -x "${SDKMAN}" ]; then
+            SDKMAN="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "${SDKMAN:-}" ]; then
+            echo "::error::sdkmanager not found on runner"; exit 1
+          fi
+          mkdir -p "$ANDROID_SDK_ROOT"
+          yes | "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --install \
+            "platforms;${SDK_PLATFORM}" \
+            "build-tools;${BUILD_TOOLS}" \
+            "platform-tools" \
+            "ndk;${NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Restore Gradle home
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper/dists
+          key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
+          restore-keys: |
+            gradle-home-${{ env.GRADLE_VERSION }}-libs-
+            gradle-home-${{ env.GRADLE_VERSION }}-
+
+      - name: Warm Gradle wrapper + plugin deps
+        working-directory: container
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon help
+
+      - name: Save Gradle home (miss only)
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
   compile-app:
+    needs: cache-warm
+    if: ${{ !cancelled() && inputs.compile_app != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: ${{ inputs.compile_app != 'false' }}
 
     steps:
       - name: Checkout container source
@@ -541,10 +621,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   module-test:
-    # 2026-12-15：缓存预热共享 —— `compile-app` 先跑一次，把 Android SDK + Gradle home 写进
-    # 共享缓存 key；matrix 各 job 在它之后恢复即**直接命中**（不再 8 个 job 竞相下载/竞写同一 key）。
-    # 用 `!cancelled()` 保证 compile-app 被跳过（compile_app=false）时 matrix 仍然照常跑。
-    needs: compile-app
+    # 2026-12-15：缓存预热共享 —— 由**轻量 cache-warm** job 先把 SDK + Gradle home 写进共享 key；
+    # matrix 直接 needs: cache-warm（不再等更慢的 compile-app）。`!cancelled()` 保证上游被跳过时仍跑。
+    needs: cache-warm
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
