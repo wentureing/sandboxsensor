@@ -23,3 +23,7 @@
 ## 约束与坑
 
 **新增一次性日志**：首次命中打 `LOGI("diag/observe: observe-only hit who=... libs=...")`；`g_allow_mutex` 必须持有后再调 `_locked` 版本。
+
+> **2026-12-15 新增运行时开关**：\debug.nextvm.libTranslate=1\ → \
+s_observe_only\ 返回 false（白名单库走正常 translate 路径，不再只观测）；按进程缓存，改属性后需重启 guest 进程（STOP+LAUNCH）生效。
+
