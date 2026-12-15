@@ -2,6 +2,7 @@ package com.sandbox.probe;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
@@ -446,13 +447,14 @@ public class WebViewProbeActivity extends Activity {
             rec("OAID " + tag + " resolveService=" + (ri == null || ri.serviceInfo == null
                     ? "null" : (ri.serviceInfo.packageName + "/" + ri.serviceInfo.name)));
             boolean bound = false;
+            android.content.ServiceConnection conn = new android.content.ServiceConnection() {
+                public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { }
+                public void onServiceDisconnected(android.content.ComponentName n) { }
+            };
             try {
-                bound = bindService(i, new android.content.ServiceConnection() {
-                    public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { }
-                    public void onServiceDisconnected(android.content.ComponentName n) { }
-                }, Context.BIND_AUTO_CREATE);
+                bound = bindService(i, conn, Context.BIND_AUTO_CREATE);
                 if (bound) {
-                    try { unbindService(this); } catch (Throwable ignore) { }
+                    try { unbindService(conn); } catch (Throwable ignore) { }
                 }
             } catch (Throwable t) {
                 rec("OAID " + tag + " bind EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
