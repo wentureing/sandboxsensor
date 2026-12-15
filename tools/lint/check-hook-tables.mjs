@@ -24,17 +24,23 @@ const ROOT = process.cwd();
 const REPO = path.resolve(ROOT, getArg('--repo', '_ref/ShitJumpingVM'));
 
 const HOOK_CPP = path.join(REPO, 'core/hook/src/main/cpp/native-hook.cpp');
+// 2026-12-15：目录化 T4 把 g_hook_entries 搬到了 install/plt_install.cpp；按目录结构跟着找
+const HOOK_HOSTS = [
+  HOOK_CPP,
+  path.join(REPO, 'core/hook/src/main/cpp/install/plt_install.cpp'),
+  path.join(REPO, 'core/hook/src/main/cpp/install/late_patch.cpp'),
+];
 const FILTER_CPP = path.join(REPO, 'core/hook/src/main/cpp/core/lib/lib_filter.cpp');
 const ALLOW_KT = path.join(REPO, 'core/hook/src/main/java/com/nextvm/core/hook/LibAllowDefaults.kt');
 
-for (const f of [HOOK_CPP, FILTER_CPP, ALLOW_KT]) {
+for (const f of [...HOOK_HOSTS, FILTER_CPP, ALLOW_KT]) {
   if (!fs.existsSync(f)) {
     console.error(`✗ 找不到文件：${path.relative(ROOT, f)}`);
     process.exit(2);
   }
 }
 
-const hookSrc = fs.readFileSync(HOOK_CPP, 'utf8');
+const hookSrc = HOOK_HOSTS.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 const filterSrc = fs.readFileSync(FILTER_CPP, 'utf8');
 const allowSrc = fs.readFileSync(ALLOW_KT, 'utf8');
 
