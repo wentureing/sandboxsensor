@@ -7,6 +7,8 @@ import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
+import android.telephony.TelephonyManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -253,9 +255,95 @@ public class WebViewProbeActivity extends Activity {
 
     // ---------------------------------------------------------------- 主流程（主线程）
 
+    /** 关键设备身份快照（2026-12-15）：默认 Activity 直接跑，输出到 W 级 logcat（Gaia 用）。 */
+    private void probeIdentityKey() {
+        rec("ID begin sdk=" + Build.VERSION.SDK_INT);
+        try {
+            String a = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+            rec("ID secure.ANDROID_ID=" + maskId(a));
+        } catch (Throwable t) {
+            rec("ID secure.ANDROID_ID EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        rec("ID build MODEL=" + Build.MODEL + " BRAND=" + Build.BRAND
+                + " MANUFACTURER=" + Build.MANUFACTURER + " DEVICE=" + Build.DEVICE);
+        rec("ID build FINGERPRINT=" + Build.FINGERPRINT);
+        rec("ID build SERIAL=" + Build.SERIAL);
+        try {
+            rec("ID build.getSerial=" + maskId(Build.getSerial()));
+        } catch (Throwable t) {
+            rec("ID build.getSerial EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        try {
+            TelephonyManager tm = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null) {
+                rec("ID telephony service=null");
+                rec("ID end");
+                return;
+            }
+            rec("ID telephony simState=" + tm.getSimState() + " phoneType=" + tm.getPhoneType()
+                    + " netOp=" + tm.getNetworkOperator() + " simOp=" + tm.getSimOperator());
+            idCall("telephony.getImei", () -> tm.getImei());
+            idCall("telephony.getMeid", () -> tm.getMeid());
+            idCall("telephony.getDeviceId", () -> tm.getDeviceId());
+            idCall("telephony.getSubscriberId", () -> tm.getSubscriberId());
+            idCall("telephony.getSimSerialNumber", () -> tm.getSimSerialNumber());
+            idCall("telephony.getLine1Number", () -> tm.getLine1Number());
+            rec("ID telephony phoneCount=" + tm.getPhoneCount() + " activeModemCount=" + tm.getActiveModemCount());
+        } catch (Throwable t) {
+            rec("ID telephony EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        rec("ID end");
+    }
+
+    private interface IdSupplier { String get() throws Throwable; }
+
+    private void idCall(String label, IdSupplier s) {
+        try {
+            rec("ID " + label + "=" + maskId(s.get()));
+        } catch (Throwable t) {
+            rec("ID " + label + " EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private static String maskId(String v) {
+        if (v == null) return "null";
+        if (v.isEmpty()) return "";
+        int n = v.length();
+        if (n <= 4) return "len" + n + ":****";
+        return "len" + n + ":" + v.substring(0, 2) + "****" + v.substring(n - 2);
+    }
+
+    /** 关键包可见性快照（2026-12-15）：默认 Activity 自带（宿主/容器/Gaia 同屏对照用）。 */
+    private void probePackageKey() {
+        rec("PKG begin");
+        pkgCall("com.tencent.mm");
+        pkgCall("android");
+        pkgCall("com.google.android.webview");
+        pkgCall("com.android.webview");
+        pkgCall("mark.via");
+        rec("PKG end");
+    }
+
+    private void pkgCall(String pkg) {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
+            if (pi == null) {
+                rec("PKG " + pkg + "=null");
+            } else {
+                rec("PKG " + pkg + "=ver:" + pi.versionName
+                        + " target:" + (pi.applicationInfo == null ? "?" : pi.applicationInfo.targetSdkVersion));
+            }
+        } catch (Throwable t) {
+            rec("PKG " + pkg + " EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
     private void runAll(LinearLayout root) {
         // 0) 容器版本（结果依赖容器实现了哪些 hook，必须与版本绑定，不能写死预期）
         probeContainerVersion();
+        // 0.5) 关键设备身份/包可见性快照（2026-12-15）：默认 Activity 自带（Gaia 无命令行也能出）
+        probeIdentityKey();
+        probePackageKey();
         // 0) 静态检查：Context / Assets / MIME 表
         // 1) 先做不依赖 WebView 的静态检查
         probeMimeTables();

@@ -369,7 +369,7 @@ public class ProbeIdentityActivity extends Activity {
     private void emit(String line) {
         String tagged = "  " + line;
         recentLines.add(tagged);
-        Log.i(TAG, "identity " + line);
+        Log.w(TAG, "identity " + line);
         try {
             if (out == null) out = new FileOutputStream(new File(getFilesDir(), OUT), true);
             out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
