@@ -688,6 +688,9 @@ detekt / ktlint / semgrep **都不做完整类型解析**，查不出「未定�
     导致"再 LAUNCH 复用旧进程、拿不到新的 bind"（采 breadcrumb golden 时踩到）。
     `UNINSTALL` 会删实例与数据，`STOP` 不会——要"重启 guest 但保留数据"用 STOP + LAUNCH。
   - `LAUNCH_ACTIVITY --es pkg <pkg> --es activity <完整类名>`：容器启动 guest 时**只解析 LAUNCHER**，要起非 LAUNCHER 页面必须用这条
+  - **更新容器内同一包名 guest（尤其探针）必须先 `UNINSTALL --es pkg <pkg>` 再 `INSTALL`**（2026-12-15 实测）：
+    直接再 INSTALL 会出现**同包名两个 instance**，且 `LAUNCH_ACTIVITY` 仍命中**旧 instance**（跑的是旧 APK）。
+    宿主机上的 probe 用 `adb install -r` 更新即可，但**容器内的 guest 副本是独立的**，需要重新 UNINSTALL+INSTALL。
   - 结果统一打到 `logcat -d -s CmdReceiver`
   - **导入通道（2026-11-23 22:30 更正）**
     - **`/sdcard/Download/` 可用，前提是 `MANAGE_EXTERNAL_STORAGE = allow`**

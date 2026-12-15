@@ -29,8 +29,11 @@ import java.io.FileOutputStream;
  *   ④ 把目标加入 visibleHostPackages（写文件）后：getPackageInfo 变真实值、start 不再被门拦；
  *      测完恢复原配置内容。
  *
- * 注意：所有 start 目标都用**不存在的 activity 类名**（.W45NoSuchActivity），
- * 即使被放行也不会真的把宿主应用拉到前台。
+ * 注意：
+ *   - 目标包从 hostPackages 里**动态挑一个「隐身」的宿主包**（getPackageInfo 抛 NameNotFound 的都是
+ *     宿主用户安装包且不是容器里的虚拟包；虚拟包会走虚拟分支返回 PackageInfo，不能当白名单测例）。
+ *   - 所有 start 目标都用**不存在的 activity 类名**（.W45NoSuchActivity），
+ *     即使被放行也不会真的把宿主应用拉到前台。
  *
  * 用法：LAUNCH_ACTIVITY --es pkg com.sandbox.probe --es activity com.sandbox.probe.ProbePackageActivity
  * 结果：guest `files/w45-result.txt` + logcat `WVP`（W 级）。
@@ -40,9 +43,9 @@ public class ProbePackageActivity extends Activity {
     private static final String TAG = "WVP";
     private static final String OUT = "w45-result.txt";
     private static final String CONFIG = "package-config.json";
-    private static final String HOST_APP = "mark.via";
     private static final String NO_SUCH = "com.no.such.pkg.w45";
     private static final String NO_SUCH_ACT = ".W45NoSuchActivity";
+    private static final String FALLBACK_TARGET = "com.tencent.mm";
 
     private final StringBuilder sb = new StringBuilder();
 
@@ -116,6 +119,35 @@ public class ProbePackageActivity extends Activity {
         }
     }
 
+    /**
+     * 从 hostPackages 里挑一个「guest 看不见」的宿主包：
+     *  - 系统包/虚拟包会返回 PackageInfo（跳过）；
+     *  - 抛出 NameNotFoundException 的才是宿主用户安装包且不在容器虚拟包表里 → 白名单测例。
+     */
+    private String pickHiddenHostPackage(String configText) {
+        try {
+            JSONObject j = new JSONObject(configText);
+            JSONArray arr = j.optJSONArray("hostPackages");
+            if (arr == null) return FALLBACK_TARGET;
+            for (int i = 0; i < arr.length(); i++) {
+                String p = arr.optString(i);
+                if (p == null || p.isEmpty()) continue;
+                if (p.equals("android") || p.startsWith("android.") || p.startsWith("com.android.")) continue;
+                if (p.equals("com.nextvm.app") || p.equals("com.sandbox.probe")) continue;
+                try {
+                    getPackageManager().getPackageInfo(p, 0);
+                } catch (PackageManager.NameNotFoundException e) {
+                    return p;
+                } catch (Throwable t) {
+                    // skip
+                }
+            }
+        } catch (Throwable t) {
+            rec("pickHostOnly FAIL " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        return FALLBACK_TARGET;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -123,24 +155,27 @@ public class ProbePackageActivity extends Activity {
         rec("dataDir=" + getDataDir());
 
         // ① 首次查询（触发 PackageConfigStore 模板生成），再读配置文件
-        query("com.tencent.mm");
+        query(FALLBACK_TARGET);
         File cfg = new File(getFilesDir(), CONFIG);
         String orig = cfg.exists() ? readText(cfg) : null;
         rec("config path=" + cfg.getAbsolutePath() + " exists=" + cfg.exists());
-        rec("config content=" + (orig == null ? "null" : orig.replace("\n", " ").replace("\r", "")));
+        rec("config content=" + (orig == null ? "null"
+                : orig.replace("\n", " ").replace("\r", "").substring(0, Math.min(600, orig.length()))));
+
+        final String target = (orig != null) ? pickHiddenHostPackage(orig) : FALLBACK_TARGET;
+        rec("target=" + target);
 
         // ② getPackageInfo 对照
         query("android");
-        query(HOST_APP);
+        query(target);
         query(NO_SUCH);
-        query("com.tencent.mm");
+        query(FALLBACK_TARGET);
 
         // ③ 未白名单的显式跨包 start（全部用不存在的 activity 类名，放行也不会真拉起）
         tryStart(NO_SUCH, NO_SUCH_ACT);
-        tryStart(HOST_APP, NO_SUCH_ACT);
-        tryStart("com.tencent.mm", NO_SUCH_ACT);
+        tryStart(target, NO_SUCH_ACT);
 
-        // ④ 把 HOST_APP 临时写入 visibleHostPackages，1.3s 后复查，再恢复原文件
+        // ④ 把 target 临时写入 visibleHostPackages，1.3s 后复查，再恢复原文件
         final String restore = orig;
         final File cfgFile = cfg;
         if (orig != null) {
@@ -150,20 +185,20 @@ public class ProbePackageActivity extends Activity {
                 if (arr == null) arr = new JSONArray();
                 boolean has = false;
                 for (int i = 0; i < arr.length(); i++) {
-                    if (HOST_APP.equals(arr.optString(i))) has = true;
+                    if (target.equals(arr.optString(i))) has = true;
                 }
-                if (!has) arr.put(HOST_APP);
+                if (!has) arr.put(target);
                 j.put("visibleHostPackages", arr);
                 writeText(cfgFile, j.toString(2));
-                rec("config written (+" + HOST_APP + ")");
+                rec("config written (+" + target + ")");
             } catch (Throwable t) {
                 rec("config edit FAIL " + t.getClass().getSimpleName() + ": " + t.getMessage());
             }
             new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    query(HOST_APP);
-                    tryStart(HOST_APP, NO_SUCH_ACT);
+                    query(target);
+                    tryStart(target, NO_SUCH_ACT);
                     writeText(cfgFile, restore);
                     rec("config restored");
                     rec("done pkg=" + getPackageName());
