@@ -24,6 +24,13 @@ const TSV = 'core/common/src/main/resources/diag_channels.tsv';
 const KOTLIN = 'core/common/src/main/java/com/nextvm/core/common/diagnostics/DiagFiles.kt';
 const INC = 'core/hook/src/main/cpp/core/diag/diag_channels.inc';
 const NATIVE = 'core/hook/src/main/cpp/native-hook.cpp';
+// 2026-12-15：native 目录化后 is_container_diag_path 搬到了 javaio/refs.cpp（T7），
+// 三段数组的使用检查要覆盖这些宿主文件（按目录结构跟着搬）。
+const NATIVE_HOSTS = [
+  NATIVE,
+  'core/hook/src/main/cpp/javaio/refs.cpp',
+  'core/hook/src/main/cpp/path/redirect.cpp',
+];
 const SENTINEL = '123';
 
 let exitCode = 0;
@@ -45,8 +52,18 @@ function read(rel) {
 
 const tsv = read(TSV);
 const kt = read(KOTLIN);
-const native = read(NATIVE);
-if (!tsv || !kt || !native) process.exit(1);
+const nativeParts = NATIVE_HOSTS.map((p) => {
+  try {
+    return fs.readFileSync(path.join(root, p), 'utf8');
+  } catch {
+    return '';
+  }
+});
+const native = nativeParts.join('\n');
+if (!tsv || !kt || !native) {
+  fail(`native 宿主文件都不存在：${NATIVE_HOSTS.join(', ')}`);
+  process.exit(1);
+}
 
 // ---------- 1. TSV ----------
 const sections = { shared: [], kotlin: [], cpp: [] };
