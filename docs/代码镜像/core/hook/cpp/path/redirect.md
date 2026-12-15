@@ -21,3 +21,5 @@
 ## 约束与坑
 
 include `core/diag/diag_channels.inc`（marker 三张表）；`g_diag_roots` 是整体换指针的无锁快照。
+
+> **2026-12-15 迁移**：is_path_hidden(const char*) 改走 core/path/gateway.h 的 esolve（规范化 + hidden **子树**判定，取代旧 exact 集合）。旧 core/path/path_rules.cpp::is_path_hidden(HiddenSet, path) 仍保留（未删，等全部调用方切完再废弃）。
