@@ -89,6 +89,27 @@ public class ProbeDrawActivity extends Activity {
                     rec("done draws=" + drawCount + " err=" +
                             (lastError == null ? "none" : lastError.getClass().getName() + ":" + lastError.getMessage()));
                     rec("isFinishing=" + isFinishing() + " isDestroyed=" + isDestroyed());
+                    // W44（2026-12-15）：窗口服务代理返回给 app 的窗口几何/insets（与宿主对照）
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            android.view.WindowMetrics cur = getWindowManager().getCurrentWindowMetrics();
+                            android.view.WindowMetrics max = getWindowManager().getMaximumWindowMetrics();
+                            rec("W44 curBounds=" + cur.getBounds() + " maxBounds=" + max.getBounds());
+                            rec("W44 curInsets=" + cur.getWindowInsets().getInsets(
+                                    android.view.WindowInsets.Type.systemBars()));
+                        }
+                    } catch (Throwable t) {
+                        rec("W44 metrics FAIL: " + t.getClass().getName() + ": " + t.getMessage());
+                    }
+                    try {
+                        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+                        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+                        rec("W44 display real=" + dm.widthPixels + "x" + dm.heightPixels + " density=" + dm.densityDpi);
+                        rec("W44 rootInsets=" + (view.getRootWindowInsets() == null ? "null"
+                                : String.valueOf(view.getRootWindowInsets())));
+                    } catch (Throwable t) {
+                        rec("W44 display FAIL: " + t.getClass().getName() + ": " + t.getMessage());
+                    }
                     flush();
                 }
             }
