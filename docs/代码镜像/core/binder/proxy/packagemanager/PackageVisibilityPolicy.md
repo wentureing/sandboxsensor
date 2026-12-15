@@ -1,0 +1,1 @@
+PackageVisibilityPolicy.kt（S2, 2026-12-15）。职责：宿主包可见性判定（系统/自身/白名单）与「宿主用户安装包」判定。函数：shouldExposeHostPackage(...)、isHostUserInstalledPackage(pkg)。偏差：沿用原规则，仅加白名单分支。约束：不要从代理内查 context.packageManager（递归），用 AppGlobals。

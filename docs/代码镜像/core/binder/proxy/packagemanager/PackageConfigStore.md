@@ -1,0 +1,1 @@
+PackageConfigStore.kt（S1, 2026-12-15）。职责：每 guest package-config.json 生命周期（模板生成、读取、1s 缓存 + mtime 失效）。函数：load(context, instanceId): PackageConfig。偏差：模板的 hostPackages 用 AppGlobals 宿主真实 PM（绕开代理防递归）。约束：visibleHostPackages 默认空；文件可改，改后自动重读。

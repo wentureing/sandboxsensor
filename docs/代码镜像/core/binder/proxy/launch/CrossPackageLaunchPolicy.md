@@ -1,0 +1,1 @@
+CrossPackageLaunchPolicy.kt（S3, 2026-12-15）。职责：跨包启动决策纯逻辑。函数：decide(targetPackage, hostPackageName, isHostUserInstalled, whitelisted) -> PASS/DENY_NOT_FOUND。偏差：新增 —— 宿主用户安装包且不在白名单 → DENY_NOT_FOUND（修跨包启动回落宿主）。约束：只对显式 intent 生效（调用方在 ActivityBinderWrap not-rewritten 分支调用）。
