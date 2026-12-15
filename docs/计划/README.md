@@ -54,8 +54,8 @@
 | `计划-启动链已知缺陷（重构后修复）.md` | 启动链缺陷清单 |
 | `计划-黄金测试与覆盖率提升.md` | golden 与覆盖率 |
 | `计划-探针重构与WebView兼容测试-20261213.md`、`计划-探针WebView部分整理-20261213.md`、`计划-WebView测试清单-20261213.md` | 探针/WebView 相关计划 |
-| `计划-容器WebView-M5M6-20261213.md` | WebView M5/M6 |
 | `计划-WebView本地根因-ContextUtils-20261214.md` | WebView 本地文件根因（ContextUtils） |
+| ~~`计划-容器WebView-M5M6-20261213.md`~~、~~`计划-下一轮优先级-20261211.md`~~ | **已归档**（作废/历史快照）→ `../archive/已完成计划-2026-12/README.md` |
 | `计划-SDK行为测试靶.md` | SDK 行为测试靶（未做） |
 | `计划-下一轮优先级-20261211.md` | 12-11 的优先级快照（历史参考） |
 | `计划-patch损耗优化.md`、`计划-patch完成信号与库级同步.md`、`计划-native-L6-触发与白名单.md` | native patch / 加载监视 |
