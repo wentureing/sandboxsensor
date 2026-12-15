@@ -33,6 +33,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.lang.reflect.Method;
 import java.net.URLConnection;
 import java.util.ArrayList;
@@ -343,6 +344,8 @@ public class WebViewProbeActivity extends Activity {
         // 2026-11-27 三段式：① 发起路径 = 合成（guest 形状）路径 —— 检验第②段（容器翻译）在 file:// 上是否有效
         // 注意：guest 视角写这里 = 容器把它翻译到沙箱；Chromium 读它时不经容器 hook ⇒ 预期读不到
         final File fSynthPath = prepSyntheticDataDirFile();
+        // W41（2026-12-14）：javaIo 缺陷面探测（需 debug.nextvm.javaIo=1）
+        probeJavaIoGaps();
         // ① 发起路径 = 真实路径 + **guest 包名** —— 检验嗅探是否只针对宿主包名
         final File fGuestPkg = prepAt("/storage/emulated/0/vsandbox/com.sandbox.probe/wvprobe_gp.html");
         // W-big（2026-11-28）：真实路径 + 8MB 大文件 —— 读取成功且耗时，宿主可用 /proc/<pid>/fd
@@ -527,6 +530,188 @@ public class WebViewProbeActivity extends Activity {
             rec("PREP " + absPath + " FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
         return f;
+    }
+
+    /**
+     * W41：javaIo 缺陷面探测（2026-12-14，需 debug.nextvm.javaIo=1）。
+     *
+     * 用「合成 dataDir = getDataDir()」拼子路径，逐项过 File/流/UnixFileSystem/NIO2/RandomAccessFile/FileChannel，
+     * 每项只记结果（ok/fail/异常类名），并在真实 getFilesDir() 回查落点（是否被翻译进沙箱）。
+     * 只观测，不断言。
+     */
+    private void probeJavaIoGaps() {
+        final File dd = getDataDir();
+        final File real = getFilesDir();
+        rec("W41 getDataDir = " + dd.getAbsolutePath() + " exists=" + dd.exists());
+        rec("W41 getFilesDir = " + real.getAbsolutePath());
+        // 0) 容器 JavaIoHooks 是否安装/有统计
+        try {
+            Class<?> jh = Class.forName("com.nextvm.core.hook.JavaIoHooks");
+            Object inst = jh.getDeclaredField("INSTANCE").get(null);
+            java.lang.reflect.Field fld = jh.getDeclaredField("installed");
+            fld.setAccessible(true);
+            rec("W41 JavaIoHooks installed=" + fld.get(inst));
+            rec("W41 JavaIoHooks stats=" + jh.getMethod("stats").invoke(inst));
+        } catch (Throwable t) {
+            rec("W41 JavaIoHooks reflect FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        final File dir = new File(dd, "files");
+        final File f = new File(dir, "wvprobe_j1.html");
+        final String payload = "WVJ1_OK_37_bytes_payload_1234567890";
+        // 1) File.mkdirs（UnixFileSystem.createDirectory0）
+        try {
+            rec("W41 mkdirs(" + dir + ") = " + dir.mkdirs() + " exists=" + dir.exists());
+        } catch (Throwable t) {
+            rec("W41 mkdirs FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 2) FileOutputStream 写（libcore.io.Linux.open）
+        try {
+            FileOutputStream o = new FileOutputStream(f);
+            o.write(payload.getBytes("UTF-8"));
+            o.close();
+            rec("W41 FOS write OK exists=" + f.exists() + " len=" + f.length());
+        } catch (Throwable t) {
+            rec("W41 FOS write FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 3) 落点回查：真实 filesDir 下是否有同名文件（证明翻译生效）
+        try {
+            File landed = new File(real, "wvprobe_j1.html");
+            rec("W41 landedInRealFilesDir = " + landed.exists());
+        } catch (Throwable t) {
+            rec("W41 landed FAIL: " + t.getClass().getSimpleName());
+        }
+        // 4) exists/isFile/length/getBooleanAttributes0
+        try {
+            rec("W41 exists=" + f.exists() + " isFile=" + f.isFile() + " len=" + f.length());
+        } catch (Throwable t) {
+            rec("W41 exists FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 5) FileInputStream 读（Linux.open + fstat）
+        try {
+            FileInputStream in = new FileInputStream(f);
+            byte[] b = new byte[64];
+            int n = in.read(b);
+            in.close();
+            String s = n > 0 ? new String(b, 0, n, "UTF-8") : "";
+            rec("W41 FIS read n=" + n + " eq=" + payload.equals(s) + " body=" + briefW41(s));
+        } catch (Throwable t) {
+            rec("W41 FIS read FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 6) listFiles / list（list0）
+        try {
+            File[] arr = dir.listFiles();
+            rec("W41 listFiles=" + (arr == null ? "null" : String.valueOf(arr.length)));
+        } catch (Throwable t) {
+            rec("W41 listFiles FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 7) renameTo（Linux.rename）
+        final File f2 = new File(dir, "wvprobe_j1r.html");
+        try {
+            boolean r = f.renameTo(f2);
+            rec("W41 renameTo=" + r + " f.exists=" + f.exists() + " f2.exists=" + f2.exists());
+        } catch (Throwable t) {
+            rec("W41 renameTo FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 8) createNewFile（createFileExclusively0）
+        try {
+            File f3 = new File(dir, "wvprobe_j1new.html");
+            rec("W41 createNewFile=" + f3.createNewFile() + " exists=" + f3.exists());
+        } catch (Throwable t) {
+            rec("W41 createNewFile FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 9) setLastModified / lastModified（setLastModifiedTime0 / getLastModifiedTime0）
+        try {
+            long t0 = System.currentTimeMillis();
+            boolean ok = f2.setLastModified(t0);
+            rec("W41 setLastModified=" + ok + " lastModified=" + f2.lastModified());
+        } catch (Throwable t) {
+            rec("W41 setLastModified FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 10) canonical（canonicalize0）—— 泄露面检查
+        try {
+            rec("W41 canonical = " + f2.getCanonicalPath());
+        } catch (Throwable t) {
+            rec("W41 canonical FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 11) setWritable（setPermission0 —— 未实现？）
+        try {
+            rec("W41 setWritable(false)=" + f2.setWritable(false) + " setWritable(true)=" + f2.setWritable(true));
+        } catch (Throwable t) {
+            rec("W41 setWritable FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 12) getFreeSpace / getUsableSpace（getSpace —— 未实现？）
+        try {
+            rec("W41 getFreeSpace=" + dir.getFreeSpace() + " getUsableSpace=" + dir.getUsableSpace());
+        } catch (Throwable t) {
+            rec("W41 getFreeSpace FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 13) delete（Linux.unlink / remove）
+        try {
+            rec("W41 delete(f2)=" + f2.delete() + " exists=" + f2.exists());
+        } catch (Throwable t) {
+            rec("W41 delete FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 14) RandomAccessFile（Linux.open + FileChannel）
+        try {
+            File fr = new File(dir, "wvprobe_j1raf.bin");
+            RandomAccessFile raf = new RandomAccessFile(fr, "rw");
+            raf.write(payload.getBytes("UTF-8"));
+            raf.seek(0);
+            byte[] b = new byte[payload.length()];
+            int n = raf.read(b);
+            raf.close();
+            rec("W41 RandomAccessFile n=" + n + " ok=" + (n == payload.length()));
+        } catch (Throwable t) {
+            rec("W41 RandomAccessFile FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 15) FileChannel（FileOutputStream.getChannel + write）
+        try {
+            File fc = new File(dir, "wvprobe_j1fc.bin");
+            FileOutputStream o = new FileOutputStream(fc);
+            java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(payload.getBytes("UTF-8"));
+            int n = o.getChannel().write(bb);
+            o.close();
+            rec("W41 FileChannel write n=" + n + " len=" + fc.length());
+        } catch (Throwable t) {
+            rec("W41 FileChannel FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 16) NIO2 Files（UnixNativeDispatcher —— 未实现？）
+        try {
+            java.nio.file.Path p = java.nio.file.Paths.get(dir.getAbsolutePath(), "wvprobe_nio2.txt");
+            java.nio.file.Files.write(p, payload.getBytes("UTF-8"));
+            boolean ex = java.nio.file.Files.exists(p);
+            long sz = ex ? java.nio.file.Files.size(p) : -1;
+            rec("W41 NIO2 Files.write OK exists=" + ex + " size=" + sz + " path=" + p);
+        } catch (Throwable t) {
+            rec("W41 NIO2 Files.write FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 17) 失败语义：不存在的文件 open 应抛 FileNotFoundException（FileInputStream）
+        try {
+            File miss = new File(dir, "wvprobe_missing_xyz.html");
+            FileInputStream in = new FileInputStream(miss);
+            in.close();
+            rec("W41 missing-open UNEXPECTED-OK");
+        } catch (Throwable t) {
+            rec("W41 missing-open threw " + t.getClass().getName() + ": " + t.getMessage());
+        }
+        // 18) File.exists() 对不存在文件（应 false，不能抛）
+        try {
+            rec("W41 exists(missing)=" + new File(dir, "wvprobe_missing_xyz.html").exists());
+        } catch (Throwable t) {
+            rec("W41 exists(missing) FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+        // 19) canRead/canWrite（access 语义）
+        try {
+            File f4 = new File(dir, "wvprobe_j1new.html");
+            rec("W41 canRead=" + f4.canRead() + " canWrite=" + f4.canWrite() + " canExecute=" + f4.canExecute());
+        } catch (Throwable t) {
+            rec("W41 canRead FAIL: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private static String briefW41(String s) {
+        if (s == null) return "null";
+        return s.length() > 60 ? s.substring(0, 60) : s;
     }
 
     /**
