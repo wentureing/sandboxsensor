@@ -130,10 +130,14 @@ git remote set-url origin https://github.com/wentureing/sandboxsensor.git
 
 ```powershell
 adb shell setprop debug.nextvm.loadMonitor 1      # 加载监视（M1/M2）—— 关掉会少 N07/N09/N11/J26/J27 覆盖，且曾触发 Scudo 堆损坏
-adb shell setprop debug.nextvm.javaIo 0           # Java 层 I/O 重定向默认关（会让 via 完全不可交互）
+adb shell setprop debug.nextvm.javaIo 0           # Java 层 I/O 重定向默认关（旧结论：会让 via 完全不可交互）
 adb shell setprop debug.probe.suite ''            # 探针 suite 用完必须清空，否则影响下一轮
 # pkgAllow / symAllow / libAllow 保持默认，不要在本机长期留实验值
 ```
+
+> **2026-12-15 注**：PathGateway 修复后，via 在 `javaIo=1` 下已恢复（用户确认离线页面恢复）。
+> 当前设备工作状态：`debug.nextvm.javaIo=1`、`debug.nextvm.libTranslate=1`。
+> 上表"javaIo 0"是此前验收默认；**真机对照本轮变量请以当轮记录为准**，但**没有开关状态的判据不可比**这条不变。
 
 > 为什么这条比"多跑一轮"更重要：`loadMonitor=0` 看起来只是"少打几个槽"，
 > 实测还会让探针线程触发 `Scudo: corrupted chunk header` 堆损坏（`记录-20261130-组合矩阵与稳定基线对照.md` §G2），
@@ -330,20 +334,22 @@ core/hook/cpp/hooks_io.cpp                        →  docs/代码镜像/core/ho
 | 加一个开关/分支 | ①②  同上，且测试要覆盖**两个分支** |
 | 改可见性（`private`→`internal`） | ① `--deps` 检查结果记录进镜像文档的「约束与坑」 |
 
-**CI 粒度**（2026-11-25 起）：`module-test` 已是**模块级 matrix**（virtualization / hook / sandbox 并行），
-整模块失败不再连坐；要精确定位用 `test_filter` 输入（按包/类名）。
-
-**`compile-app` job（2026-11-27 新增，用户允许）**：`module-test` 现在**额外起一个 job 只编 `:app`**
-（Gradle 会自动带上全部 `:feature:*`），不跑测试。理由：`feature`/`app` 层的 Kotlin 类型错误只有编译器能查，
-而 matrix 只编 `:core:*` —— 这类错误已两次漏到 `container-build`（`VmResult` import 路径错、`sealed Effect` 未 `when`）。
-只编 app、不跑测试，缓存命中约 1–2 分钟；只想快跑 core 测试时传 `compile_app=false` 跳过。
+**CI 粒度**（2026-12-15 起）：`module-test` 已合并为**单个 job `build-and-test`** ——
+一次缓存 restore + 一条 Gradle 命令（`--parallel`，默认全部 8 个模块 + `:app:compileDebugKotlin`）；
+`cpp-core-test`（host C++ 向量 + fast-checks）与 `detekt-deadcode` 仍是独立并行 job。
+要精确定位用 `test_filter` 输入（按包/类名）；只想跑的一部分模块用 `modules`（空格分隔，留空 = 全部）；
+`compile_app=false` 跳过 `:app` 编译。**旧结构（cache-warm / compile-app / 模块 matrix）已删除**。
 
 ```powershell
 node tools/release/gh-api.mjs --dispatch module-test.yml main \
-  ref="baseline-v150" modules=":core:virtualization" \
+  ref="exp/webview-translate" modules=":core:virtualization" \
   test_filter="com.nextvm.core.virtualization.diag.*"
 # 改的是 app/feature：不要传 compile_app=false
 ```
+
+> 历史教训（2026-12-15 发现）：旧 `inputs.modules` 默认只列 4 个模块，而 matrix 有 8 个 →
+> `:core:apk/:core:binder/:core:model/:core:framework` 4 个 job 的 compile/test 被条件静默跳过（假绿）。
+> 现默认已补齐为 8 模块；**改矩阵成员时记得同步默认值**。
 
 **为什么按包**：整模块测试会连坐（一个包改坏、全模块红），按包跑能直接定位到刚拆的那部分，
 且更快（只编译一个模块 + 只跑匹配类）。
@@ -438,17 +444,19 @@ git -C _ref/ShitJumpingVM diff --stat >> docs/输出/变更/<date>-<task>.actual
 `DiagnosticsSink` 半成品、WebView hook 先加后回退、`CACHE_EPOCH` 基于错误诊断清理缓存。
 **落盘 + 等确认** 是最便宜的纠错点。
 
-## CI 触发：**只能手动 dispatch，一次一个，明确指定**
+## CI 触发：**只能手动 dispatch；可并行，以 workflow 文件为准**
 
 **规则（2026-11-24 定；`push` 自动触发已全部移除）**：
 
-> **两个编译 workflow 都只有 `workflow_dispatch`，没有 `push`。**
-> **要编译，必须明确指定是 `probe-build.yml` 还是 `container-build.yml`，一次一条命令。**
+> **所有 workflow 都只有 `workflow_dispatch`，没有 `push`。**
+> **要编译，必须明确指定 workflow 文件**（`probe-build.yml` / `container-build.yml` / `module-test.yml` / `native-syntax.yml` / `golden-from-baseline.yml`）。
 >
-> 用户的原话：「要触发编译的 CI 只能触发一次编译，明确指定是容器或者探针编译。」
+> **2026-12-15 更新**：不再严格约束「一次一个 CI」——**以 workflow 文件里的 `concurrency` 为准**；
+> 当前各 workflow 的 `concurrency.group` 含 `${{ github.run_id }}`、`cancel-in-progress: false`，
+> 因此**可以并行 dispatch**（含容器与探针同时编译、多版本同时测），互不取消。
 
 > **2026-12-14 补充（并发口径）**：用户要求「CI 必须显式触发 + 多版本同时测试」。
-> 四个 workflow（`container-build` / `probe-build` / `module-test` / `golden-from-baseline`）的
+> 五个 workflow（`container-build` / `probe-build` / `module-test` / `native-syntax` / `golden-from-baseline`）的
 > `concurrency.group` 均纳入 `${{ github.run_id }}` 且 `cancel-in-progress: false` →
 > **多次 dispatch 互不取消、不排队（多版本可同时测）**。
 > 实测依据：`#266` 被 `#267` 取消（同 ref 同 group + cancel-in-progress: true）。
@@ -460,7 +468,16 @@ git -C _ref/ShitJumpingVM diff --stat >> docs/输出/变更/<date>-<task>.actual
 > - 节奏：**push → dispatch `native-syntax.yml` → 绿后再 dispatch `container-build.yml`**；
 >   允许「最新 commit 是刚 dispatch 的测试 CI、容器编译 CI 跑前一个已被测试证明的小版本」交替推进。
 > - 命令：`node tools/release/gh-api.mjs --dispatch native-syntax.yml main ref=exp/webview-observe`
-> - `module-test.yml`（`cpp-core-test` host 向量测试 / Gradle matrix / compile-app）仍按需 dispatch。
+> - `module-test.yml`（`cpp-core-test` host 向量 + fast-checks / 单 job `build-and-test`）仍按需 dispatch。
+
+### GitHub 交互与代理异常（2026-12-15 补充）
+
+| 规矩 | 说明 |
+| --- | --- |
+| **复用成功脚本** | 触发/查状态/取日志/下产物一律走已验证过的 `tools/release/gh-api.mjs`（不要临时手写 curl/Invoke-WebRequest）；读日志/下载用 `GH_TOKEN_PURPOSE=content`（`token.txt` 第 2 行） |
+| **CI 未完成也可直接读** | 一个 CI 还没跑完（或 artifacts 未打包）时，允许**直接读 API 返回的内容**（jobs / logs / 文本），不要卡等 artifact |
+| **代理可能随机异常** | 本机代理 `127.0.0.1:12450` 可能**随机一段时间**异常（`ECONNRESET` / `ECONNREFUSED` / TLS 断开）；失败时**有限次重试（≤2–3 次、间隔几秒）**，仍不通就**提醒用户调整**（不要无限重试、也不要改走 HTTPS 认证） |
+| **读日志不阻塞** | 不要把"等 CI 完成"当阻塞步骤；先做下一步，稍后查一次 |
 
 ### 为什么去掉自动触发
 
@@ -479,20 +496,19 @@ git -C _ref/ShitJumpingVM diff --stat >> docs/输出/变更/<date>-<task>.actual
 
 ### 正确的触发方式
 
-| 场景 | 命令（一次一条） |
+| 场景 | 命令 |
 | --- | --- |
 | **改了探针**（`probe/**` 等） | `node tools/release/gh-api.mjs --dispatch probe-build.yml main` |
-| **改了容器源码**（`wentureing/ShitJumpingVM`） | `node tools/release/gh-api.mjs --dispatch container-build.yml main` |
-| **改了文档/工具/workflow** | 什么都不跑 |
+| **改了容器源码**（`wentureing/ShitJumpingVM`） | `node tools/release/gh-api.mjs --dispatch container-build.yml main ref="<分支>"` |
+| **改了文档/工具/workflow** | 什么都不跑（除非改的是 workflow 本身且要验证语法） |
 
 **`push` 不再触发任何编译** —— 所以 push 文档、push workflow 文件都是安全的。
 
-### 违反判据（自查）
+### 并行（自查）
 
-- 同一个 `head_sha` 出现**两个** run
-- 同一个 workflow 出现**两个** run
-
-以上任一 → 就是违反本规则。触发后**不要**为了「保险」再 dispatch 第二次。
+- **允许**并行 dispatch（同一 workflow 的多个 run 也可以：`concurrency.group` 含 `run_id`、`cancel-in-progress: false`）；
+- 是否并行、会不会互取消，**以 `.github/workflows/*.yml` 的 `concurrency` 为准**；
+- 旧规「同一个 workflow 不许两个 run」已作废（2026-12-15 用户确认）。
 
 ### 历史教训（一句话）
 
@@ -764,9 +780,9 @@ core/virtualization/diag/
 
 | 场景 | 做法 |
 | --- | --- |
-| 触发编译 | 仍是一次一个、手动 dispatch（容器 `container-build.yml` / 探针 `probe-build.yml`） |
+| 触发编译 | 手动 dispatch（容器 `container-build.yml` / 探针 `probe-build.yml` / 测试 `module-test.yml` / 语法 `native-syntax.yml`）；**可并行，以 workflow 的 `concurrency` 为准**（2026-12-15 更新） |
 | 旧 run 落后于新代码 | `node tools/release/gh-api.mjs --cancel <run-id>` 再 dispatch（用户允许） |
-| 单元测试 | `module-test` 已是**模块级 matrix**；可用 `test_filter` 精确到包 |
+| 单元测试 | `module-test` 现为**单 job `build-and-test`**（Gradle `--parallel`，全模块 + `:app` 编译）；可用 `test_filter` 精确到包、`modules` 限定模块 |
 | 测试卡死 | 日志有 `TESTSUITE/TESTSTART/TESTTIME` 打点；**有 TESTSTART 无 TESTTIME = 卡在该测试** |
 | 单元测试失败 | 先判「代码错」还是「期望错」（**规则 18.1**）；**禁止为变绿改断言/删用例**；依赖限流或测试数据类的只许修**构造**。**容器发包已前置**，产物不受影响 |
 | 提交前 | `kotlin-lint` / `check-imports` / `check-test-fn-names` / `check-duplicate-imports`（毫秒级） |
@@ -906,7 +922,7 @@ const inst = adb('shell', `run-as ${PKG} timeout 25 sh -c 'until ls ${DATA} | gr
 ## 规则 20：debug 包的诊断输出走 `core/common` 的通道（不要只打 `Timber`）
 
 > **2026-11-27 用户要求**：「debug 版本适当使用 common 中的诊断能力，关注重要过程。」
-> 详细对照表与"零代码调试手段"见 `docs/输出/记录/记录-诊断通道与零代码调试手段.md`。
+> 详细对照表与"零代码调试手段"见 `docs/archive/已完成过程记录-2026-11/记录-诊断通道与零代码调试手段.md`。
 
 ### 怎么选通道（先看这条，再写日志）
 
@@ -998,7 +1014,7 @@ node tools/lint/check-jni-contract.mjs   # Kotlin external ↔ C++ 导出（24�
 ### 探针新增项流程
 
 1. `native_probe.cpp` / `ProbeRunner` 加 `add(...)` / `put(...)`；
-2. `node tools/lint/check-probe-ids.mjs --write`（项集合 golden，当前 **106 项**）；
+2. `node tools/lint/check-probe-ids.mjs --write`（项集合 golden，当前 **108 项**）；
 3. 更新 `docs/输出/探针-检测项清单.md`；
 4. **一次** `probe-build.yml` dispatch。
 
@@ -1133,7 +1149,7 @@ LoadedApk 可见性调研、启动路径修正），其中两份的结论**基�
 
 ---
 
-## 交接要点（**2026-12-01，patch 崩溃已修 + 两处 ring 迁移后**）
+## 历史交接要点（**2026-12-01 快照**；已过期，当前状态以 `STATUS.md` 为准）
 
 > 历史快照（2026-11-27 process slot / 2026-11-30 B′ / 2026-11-30 A-B 对照）已归档：
 > `docs/输出/记录/记录-交接-20261127.md`、`记录-20261130-加载监视异步化真机验证.md`、

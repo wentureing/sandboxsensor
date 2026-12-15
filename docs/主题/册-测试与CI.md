@@ -3,11 +3,12 @@
 > ⚠️ **本文 2026-11-27 复核，此后容器经历 P1–P4 大规模重构**（`InstanceRuntimeRegistry` 成为唯一真相、
 > `SlotLeaseRegistry` 删除、6 个职责类拆出）。引用本文结论前，先对照 `册-进程与slot.md` §零（当前实现结构）。
 
-- **时效**：2026-11-27 复核；**2026-12-14 更新**（新增 `native-syntax.yml` 语法门 + 并发口径改为"不取消、可多版本并行"）。触发复核：① CI job/门禁调整 ② 新增测试层（host/instrumentation）③ 签名或缓存策略变化
+- **时效**：2026-11-27 复核；**2026-12-15 更新**（`module-test` 合并为单 job `build-and-test` + Gradle `--parallel`；
+  探针 108 项；CI 可并行以 workflow 为准）。触发复核：① CI job/门禁调整 ② 新增测试层（host/instrumentation）③ 签名或缓存策略变化
 - **可信度**：A=实测（CI run）/ B=代码级
 - **替代**：集中 `计划-CI并行与耗时优化.md`、`计划-黄金测试与覆盖率提升.md`、`设计/设计-拆分标准流程.md`、
   `设计/设计-重构行为等价性验证.md`、`设计/设计-调试插桩开销评估.md`、`设计/设计-技术路线对比.md`（测试部分）的结论；原文保留
-- 一句话（2026-12-14）：**门禁 = 毫秒级静态 → `native-syntax`（NDK 全量 `-fsyntax-only`，<1 分钟）→ `container-build`；按需 `module-test`（host C++ 向量 + Gradle matrix + compile-app）→ 真机探针**；CI **仍只有手动 `workflow_dispatch`**，但 2026-12-14 起**多次 dispatch 互不取消、可多版本并行**
+- 一句话（2026-12-15）：**门禁 = 毫秒级静态 → `native-syntax`（NDK 全量 `-fsyntax-only`，<1 分钟）→ `container-build`；按需 `module-test`（`cpp-core-test` host C++ 向量 + **单 job `build-and-test`**（Gradle `--parallel`，默认 8 模块 + `:app` 编译））→ 真机探针**；CI **仍只有手动 `workflow_dispatch`**，**可并行 dispatch**（各 workflow 的 `concurrency` 含 `run_id`、不互相取消；以 workflow 文件为准）
 
 ---
 
@@ -18,7 +19,7 @@
 | **纯 JVM**（JUnit + golden TSV） | `BreadcrumbGoldenContractTest`（8×C1–C12）、`PathGoldenTest`、`PathWhitelistEffectTest`、lib/path 向量测试 | 纯函数逻辑、顺序/计数/分支存在性 | "是否真的挂上了" |
 | **host C++**（`cpp-core-test`） | `path_rules` / `path_pattern` / `path_spoof` / `lib_filter` + golden TSV | 纯逻辑（可 host 编译部分） | Android 运行时行为 |
 | **Robolectric** | 部分 Kotlin 测试 | Android API 交互分支 | native / IPC / 真实 WebView / 进程顺序 |
-| **真机探针**（`probe/`） | 102 项（J/N/P/F/D/H/X 系列） | 端到端真实生效 | 定位到具体环节（除非有分步日志） |
+| **真机探针**（`probe/`） | **108 项**（J/N/P/F/D/H/X 系列）+ 独立 Activity W43/W44/W45（`w43-result.txt`/`w45-result.txt`） | 端到端真实生效 | 定位到具体环节（除非有分步日志） |
 | **真机自检**（SELF_CHECK S1–S8） | 容器动作可行性 | 容器侧链路 | guest 视角一致性 |
 
 > **一句话**：探针通过 ≠ 应用可用（v141 案例）。三层都要有。
@@ -31,7 +32,7 @@
 | --- | --- | --- |
 | **T0 静态**（毫秒） | `kotlin-lint` / `check-imports`（跨模块）/ `check-duplicate-imports` / `check-test-fn-names` / `check-diag-channels` / `check-probe-ids` / **`check-injection-points`** / **`check-golden-contract`** / `check-jni-contract`（改 native 时）/ `check-hook-tables`（改 hook 表时）/ `verify-deleted-suffix --strict` | 全过 |
 | **T1 等价** | `check-refactor-equivalence --old-file --old-fn --new-file --new-fn` | 等价 ✓ 或偏差已登记 |
-| **T2/T3** | `module-test.yml`（matrix：common/hook/sandbox/virtualization + `compile-app` + `cpp-core-test`） | 绿 + `tests>0`（假绿守卫） |
+| **T2/T3** | `module-test.yml`（单 job `build-and-test`：一次缓存 restore + Gradle `--parallel`，默认 8 模块 + `:app` 编译；另有 `cpp-core-test` + `detekt-deadcode`） | 绿 + `tests>0`（每个模块的测试目录都必须非空） |
 | **T4 真机** | 能力清单至少 5 项（探针 diag / stackdump / 宿主写入 / 豁免名单 / breadcrumb 尾部） | 全过 |
 | 容器编译 | `container-build.yml` | 绿（native/CMake 门禁） |
 | **语法门**（2026-12-14 新增） | `native-syntax.yml`（NDK `aarch64-linux-android26-clang++ -std=c++17 -fsyntax-only` 全量 `core/hook/src/main/cpp/**/*.cpp`，48–50 个） | 全过（缓存命中 <1 分钟）→ **再 dispatch `container-build`**；本地等价：`node tools/lint/check-cpp-includes.mjs`（引号 include + CMake 覆盖） |
@@ -68,18 +69,20 @@
 
 | 规则 | 内容 |
 | --- | --- |
-| **手动 dispatch** | 四个 workflow（`container-build` / `probe-build` / `module-test` / `native-syntax`）**只有** `workflow_dispatch`；`push` 不触发任何编译 |
-| **可并行（2026-12-14 改）** | `concurrency.group` 纳入 `${{ github.run_id }}` + `cancel-in-progress: false` ⇒ **多次 dispatch 互不取消、不排队**（旧行为 `cancel-in-progress: true` 曾让 #266 被 #267 取消）；仍要求**显式**指定 workflow |
+| **手动 dispatch** | 五个 workflow（`container-build` / `probe-build` / `module-test` / `native-syntax` / `golden-from-baseline`）**只有** `workflow_dispatch`；`push` 不触发任何编译 |
+| **可并行（2026-12-14 改；2026-12-15 确认）** | `concurrency.group` 纳入 `${{ github.run_id }}` + `cancel-in-progress: false` ⇒ **多次 dispatch 互不取消、不排队**（旧行为 `cancel-in-progress: true` 曾让 #266 被 #267 取消）；**是否并行以 workflow 文件为准**，不再约束「一次一个」 |
 | **先测后编** | 容器改动：`push` → `native-syntax.yml` 绿 → `container-build.yml`（容器编译跑在"已被测试 CI 证明的小版本"上，允许小版本滞后交替） |
-| **显式指定** | 触发时必须说清是 `probe-build.yml` 还是 `container-build.yml` |
-| **不等结果** | 触发后继续下一步，稍后单独查（容器 3–5 分钟、探针 2–3 分钟）；**结果没全也可看已有部分** |
-| **假绿守卫** | 每个 matrix job 校验 `tests > 0`；`compile-app` job 只编 `:app`（带全部 `:feature:*`）防类型错误漏到 container-build |
+| **显式指定** | 触发时写清 workflow 文件（`probe-build.yml` / `container-build.yml` / `module-test.yml` / `native-syntax.yml`） |
+| **不等结果** | 触发后继续下一步，稍后单独查（容器 3–5 分钟、探针 2–3 分钟）；**结果没全也可看已有部分**；**CI 未完成时允许直接读 API 内容**（jobs / logs / 文本），不必等 artifacts |
+| **假绿守卫（2026-12-15）** | 单 job `build-and-test` 对**每个模块**校验测试目录存在且 `tests > 0`；默认 `modules` 已补齐为全部 8 个模块（旧默认 4 模块曾导致 4 个模块空跑假绿）；`:app` 编译与测试在同一条 Gradle 命令里 |
 | **产物格式** | 必须 `.apk`，走 Release asset（`apk-latest`），不用 artifact（会被 zip） |
 | **签名固定** | `Cache debug keystore`（key `android-debug-keystore-v1`）；漂移会导致 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`（会连带清 appops 与沙箱数据） |
 
 ### 3.1 取 CI 结果的正确顺序（2026-12-06 用户明确）
 
 > **`--artifact <id>` 是 CI 未完成时的首选**，不要等 run 结束。
+> （2026-12-15 补充：也可**直接读 API 返回的内容** —— `gh-api.mjs "/repos/.../actions/jobs/<job-id>/logs"` 在 job 完成/进行中取文本；
+> 没有 artifact 时不要卡等，读已有内容即可。）
 
 | 场景 | 用什么 | 为什么 |
 | --- | --- | --- |
@@ -123,7 +126,7 @@ node tools/release/gh-clean-release.mjs --older-than 2 --apply
 | # | 结论 | 等级 |
 | --- | --- | --- |
 | **C-a** | 容器代码在独立仓库（`wentureing/ShitJumpingVM`），主仓库 CI 通过 `actions/checkout` 拉它 ⇒ **主仓库 push 与容器代码无关**，容器永远手动 | A |
-| **C-b** | `module-test` 的 matrix 只编 `:core:*`；`:app`/`:feature` 的类型错误曾两次漏到 `container-build`（5 分钟）→ 新增 `compile-app` job | A |
+| **C-b** | `:app`/`:feature` 的类型错误曾两次漏到 `container-build`（5 分钟）→ 现在由单 job `build-and-test` 的 `:app:compileDebugKotlin` 覆盖（旧 `compile-app` job 已并入） | A |
 | **C-c** | `cpp-core-test` 只编 2–4 个 TU，秒级；不新增 workflow（挂在 module-test 里） | A |
 | **C-d** | 下载 Release asset **必须用浏览器式 URL**（`github.com/.../releases/download/...`）+ **content token**；API asset 路径实测 90s 内只下 4MiB（风控/限速） | A |
 | **C-e** | 代理 `127.0.0.1:12450` 与直连**都可用**（实测各 4 次 API 调用均 HTTP 200，直连更快 ~1.0s vs 1.4–2.6s） | A |
@@ -132,6 +135,8 @@ node tools/release/gh-clean-release.mjs --older-than 2 --apply
 | **C-h** | **jscpd 任何模式（strict/weak）都抓不到"同名不同实现"** —— 它要求 token 序列结构相同，而 6 份 `isVirtualPackage` 结构各异；能抓的是 **lizard 的函数清单聚合** | A |
 | **C-i** | **detekt 抓不到 public 的 0 调用**（需全仓调用图）→ 那类靠 **`@Deprecated` + 编译器警告**（编译器做全仓解析，最准） | A |
 | **C-j** | **`--asset` / `--logs` 必须用 `GH_TOKEN_PURPOSE=content`**（`token.txt` 第 2 行）。用默认的第 1 行做内容读取会报 `ECONNRESET … before secure TLS connection established`（2026-12-12 实测：换 content token 后同一 URL 一次成功 22 910 557 B）。**不是代理坏、不是 IP 被封** | A |
+| **C-k** | **2026-12-15**：`module-test` 合并为单 job `build-and-test`（一次 restore + Gradle `--parallel`）；旧 `cache-warm`/`compile-app`/matrix 已删 | A |
+| **C-l** | **代理可能随机一段时间异常**（ECONNRESET/ECONNREFUSED/TLS 断开）：有限次重试后**提醒用户调整**，不要无限重试 | A |
 
 ### C-j 的操作口径（2026-12-12）
 
@@ -188,4 +193,4 @@ node tools/release/gh-api.mjs --logs <run-id> probe-reports/run-logs.zip
 | `设计/设计-重构行为等价性验证.md` | 等价性检查方法与已知的结构性允许偏差 |
 | `设计/设计-调试插桩开销评估.md` | 插桩成本门槛 |
 | `架构/架构-C++测试夹具设计.md` | host 测试设计（S1 落地 / S4 暂停） |
-| `主题/册-探针与测试体系.md` | 探针 102 项与三套体系（互补） |
+| `主题/册-探针与测试体系.md` | 探针 108 项与三套体系（互补） |

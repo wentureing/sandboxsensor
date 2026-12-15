@@ -1,66 +1,78 @@
 # sandboxsensor
 
-**主仓库**：探针 APK + 文档 + **全部 CI**。
+**主仓库**：探针 APK（`probe/`）+ 文档（`docs/`）+ **全部 CI**（`.github/workflows/`）。
 
-- 容器骨架在另一个仓库：[`wentureing/ShitJumpingVM`](https://github.com/wentureing/ShitJumpingVM)（fork 自 NEXTVM）；
+- 容器骨架在另一个仓库：[`wentureing/ShitJumpingVM`](https://github.com/wentureing/ShitJumpingVM)；
   本地参考副本 `_ref/ShitJumpingVM`（已 gitignore，仅作代码阅读/拆分来源）。
-- 两个仓库**不共享** Gradle 配置：各自独立 `settings.gradle.kts`（AGP 8.7.3 / Gradle 8.9 / NDK 27.1.12297006 / compileSdk 35）。
+- 当前容器工作分支：**`exp/webview-translate`**（`STATUS.md` 有最新 sha）。
 
-## 当前状态
+## 先看哪两份
 
-**看 `STATUS.md`**（唯一「当前状态」入口）；能力明细见 `docs/现状/README.md` 与
-`docs/现状/容器能力清单与回归方法.md`。
+| 你想知道 | 看 |
+| --- | --- |
+| **当前状态**（版本/能力/下一步/CI 命令） | **`STATUS.md`** |
+| **规则与流程**（拆分判据、镜像文档、门禁、CI 口径、变更流程） | **`AGENTS.md`** |
+| 接下来做什么（滚动更新） | `docs/计划/README.md` |
+| 文档怎么找 | `docs/README.md` |
 
 ## 目录
 
 ```
 .
-├── STATUS.md                 当前状态（唯一入口）
-├── AGENTS.md                 项目约定（拆分判据 / 文档镜像规则 / CI 口径 / 新增规则 11–17）
-├── docs/                     see docs/README.md
-│   ├── 计划/                 要做什么、什么顺序
-│   ├── 架构/                 怎么运作（改代码前必读）
-│   ├── 设计/                 为什么这么选
-│   ├── 现状/                 现在什么生效（能力表 + 回归清单）
-│   ├── 输出/                 记录/变更/调研/调试手册
-│   ├── 代码镜像/             与代码同路径的一文件一文档（规则 7）
-│   └── archive/              错误结论 + 已完成计划
-├── probe/                    探针 APK（com.sandbox.probe），独立 APK
-├── tools/
-│   ├── release/gh-api.mjs    CI 触发/取消/产物下载
-│   ├── lint/                 kotlin-lint / check-imports / check-hook-coverage 等
-│   ├── device/               adb 采集脚本
-│   └── probe/                探针报告解析
-├── _ref/                     容器仓库参考副本（gitignore）
-└── .github/workflows/        probe-build / container-build / module-test
+├── STATUS.md              当前状态（唯一入口）
+├── AGENTS.md              项目约定（规则 1–25）
+├── README.md              本文件
+├── docs/                  见 docs/README.md
+│   ├── 主题/              9 篇主题册（日常首选）
+│   ├── 计划/              要做什么、什么顺序（滚动更新）
+│   ├── 架构/              怎么运作
+│   ├── 设计/              为什么这么选
+│   ├── 现状/              现在什么生效
+│   ├── 输出/              记录 / 变更 / 调研 / 操作
+│   ├── 代码镜像/          与代码同路径的一文件一文档（规则 7）
+│   └── archive/           错误结论 + 已完成计划/记录
+├── probe/                 探针 APK（com.sandbox.probe）
+├── tools/                 gh-api.mjs（CI 交互）/ lint / device / probe 等
+├── _ref/                  容器仓库参考副本（gitignore）
+└── .github/workflows/     5 个 workflow（见下表）
 ```
 
-## 构建：全部在 GitHub Actions
+## CI（全部手动 `workflow_dispatch`；**以 workflow 文件为准**）
 
-| 目标 | 命令（手动 dispatch，一次一个） |
+| workflow | 作用 |
 | --- | --- |
-| 探针 APK | `node tools/release/gh-api.mjs --dispatch probe-build.yml main` |
-| 容器 APK | `node tools/release/gh-api.mjs --dispatch container-build.yml main ref="baseline-v150"` |
-| 模块单测 | `node tools/release/gh-api.mjs --dispatch module-test.yml main ref="<分支>" modules=":core:virtualization"` |
+| `native-syntax.yml` | NDK `clang++ -fsyntax-only` 检查 `core/hook/src/main/cpp` 全部 `.cpp` |
+| `container-build.yml` | 容器 APK（`:app:assembleDebug`）+ 固定签名校验 + `:core:sandbox` 单测 |
+| `probe-build.yml` | 探针 APK（`probe/`） |
+| `module-test.yml` | 单 job `build-and-test`：一次缓存 restore + Gradle `--parallel`（全部 8 模块 + `:app` 编译）；另有 `cpp-core-test`（host C++ 向量 + fast-checks）、`detekt-deadcode` |
+| `golden-from-baseline.yml` | 由基线重新生成 golden |
 
-- 产物走 **Release asset**（tag `apk-latest`），命名 `<类型>-<7位sha>[-<abi>].apk`
-- 容器构建：**Unit tests 已恢复且发包前置**（单测失败仍红，但产物已发布）
-- `module-test`：**模块级 matrix**（virtualization / hook / sandbox 并行）
-- `push` 不触发任何编译
+```powershell
+# 触发（可并行；各 workflow 的 concurrency group 含 run_id、不互相取消）
+node tools/release/gh-api.mjs --dispatch native-syntax.yml main ref="exp/webview-translate"
+node tools/release/gh-api.mjs --dispatch container-build.yml main ref="exp/webview-translate"
+node tools/release/gh-api.mjs --dispatch probe-build.yml main
+node tools/release/gh-api.mjs --dispatch module-test.yml main ref="exp/webview-translate"
 
-### 固定缓存键
+# 看状态 / 读日志 / 下产物（读日志/产物用 content token：token.txt 第 2 行）
+node tools/release/gh-api.mjs "/repos/wentureing/sandboxsensor/actions/runs?per_page=5"
+$env:GH_TOKEN_PURPOSE='content'
+node tools/release/gh-api.mjs --asset container-exp_webview-translate-<sha>.apk dist/c.apk
+```
 
-| 缓存 | key |
-| --- | --- |
-| Android SDK | `sdk-android-35-bt35.0.0-ndk27.1.12297006-cmake3.22.1-<CACHE_EPOCH>` |
-| Gradle home | `gradle-home-8.9-libs-<hashFiles(libs.versions.toml)>-<CACHE_EPOCH>` |
-
-失效：改 workflow 的 `CACHE_EPOCH`（三处保持一致）。
+- `push` 不触发任何编译。
+- 产物走 **Release asset**（tag `apk-latest`），命名 `container-<branch>-<容器sha>.apk` / `probe-<branch>-<sha>-<abi>.apk`。
+- **CI 未完成也允许直接读内容**（API 返回的文本），不必等 artifacts 打包完成。
+- 代理（`127.0.0.1:12450`）可能随机一段时间异常：失败有限次重试后**提醒用户调整**，不要死磕。
 
 ## 本地静态检查（提交前，毫秒级）
 
 ```powershell
 node tools/lint/kotlin-lint.mjs <目录或文件>
-node tools/lint/check-imports.mjs <模块 src 目录>
-node tools/lint/check-test-fn-names.mjs <测试文件>   # 反引号函数名不得含 . ; [ ] / < > :
+node tools/lint/check-imports.mjs _ref/ShitJumpingVM/core _ref/ShitJumpingVM/app _ref/ShitJumpingVM/feature
+node tools/lint/check-probe-ids.mjs
+node tools/lint/check-diag-channels.mjs _ref/ShitJumpingVM
+node tools/lint/check-hook-tables.mjs --repo _ref/ShitJumpingVM
 ```
+
+测试与重型工具一律在 CI 跑（见 `AGENTS.md`「测试与工具：全部放在 CI」）。
