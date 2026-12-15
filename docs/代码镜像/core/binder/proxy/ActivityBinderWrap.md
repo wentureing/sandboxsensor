@@ -1,7 +1,7 @@
 # ActivityBinderWrap（代码镜像）
 
 > 路径：`core/binder/src/main/java/com/nextvm/core/binder/proxy/ActivityBinderWrap.kt`
-> 核实基准：容器 `baseline-v150` @ `2e05104` / 2026-12-10
+> 核实基准：容器 `exp/webview-translate` @ `63f7231` / 2026-12-15
 
 ## 职责
 
@@ -45,6 +45,7 @@
 | **`ntCleared` 只清 `NEW_TASK`，不清 `SINGLE_TOP`/`CLEAR_TOP`** | 那两类由 `clearSingleTopSemantics()` 在改写时处理 | 必要偏差 | `origFlags=` vs `flags=` |
 | **retry 用独立 reply parcel** | 调用方的 reply 布局不能动，只覆写 `result` int | 必要偏差 | `retry->...` 日志 |
 | **`trace` 而非 `DiagnosticsHolder.stage`** | 本类跑在 guest 进程，`stage` 会落 `Noop` 被丢弃 | **必要偏差**（实测） | `debug-trace.log` 有、`checks.log` 无 |
+| **跨包启动门（S3，2026-12-15）** | `not rewritten` 分支：guest 显式启动「宿主用户安装包」且不在该 guest 的 `visibleHostPackages` → 抛 `GateActivityNotFoundException`（`ActivityNotFoundException` 子类，消息 `...; not installed in sandbox`）；**必须穿透 `transact` 的 fallback-original 抛回调用方**（否则回落真实 AMS，真实宿主应用会被拉起）。有虚拟包时先走 `rewriteGuestStartIntent`（虚拟包优先） | 必要偏差 | `start denied: hidden host package ...` / `start denied -> propagate to caller` |
 
 ## 约束与坑
 
