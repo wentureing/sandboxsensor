@@ -14,6 +14,7 @@
 - `hiddenVirtualPackages`：对其他 guest（容器内部包）的可见性 —— 默认全部可见，列出则隐藏。
 
 模板：三个空数组。旧文件里的 `hostPackages` 字段读取时忽略（已迁到 `GlobalPackageConfigStore`）。
+**旧结构文件不迁移**（2026-12-15 口径）：缺 `hiddenHostPackages` / `hiddenVirtualPackages` 的文件被直接重写为新空模板，旧内容（含旧 `visibleHostPackages`）丢弃。
 
 ## 函数
 
