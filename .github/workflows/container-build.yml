@@ -140,8 +140,8 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :core:sandbox:dependencies \
-            --configuration debugUnitTestRuntimeClasspath --no-daemon 2>&1 | tail -n 30
-          ./gradlew :core:sandbox:compileDebugUnitTestKotlin --no-daemon 2>&1 | tail -n 20
+            --configuration debugUnitTestRuntimeClasspath 2>&1 | tail -n 30
+          ./gradlew :core:sandbox:compileDebugUnitTestKotlin 2>&1 | tail -n 20
 
       # 固定 debug keystore：否则每次构建都重新生成签名，
       # adb install -r 会报 INSTALL_FAILED_UPDATE_INCOMPATIBLE（必须卸载重装，沙箱数据全丢）。
@@ -188,7 +188,10 @@ jobs:
           KEY_PASSWORD: android
         run: |
           chmod +x ./gradlew
-          ./gradlew ${{ inputs.task || ':app:assembleDebug' }} --no-daemon --stacktrace
+          # 2026-12-15：强化并行 —— --parallel + --max-workers=8（runner 4 vCPU/16GB，I/O 等待多）；
+          # 不用 --no-daemon：同一 job 后续 Unit tests 可复用 daemon（省一次 JVM 启动/配置）。
+          # CMake/NDK 不额外优化（暂不要求）；gradle.properties 已有 org.gradle.parallel/caching=true。
+          ./gradlew ${{ inputs.task || ':app:assembleDebug' }} --parallel --max-workers=8 --stacktrace
 
       # 构建后校验：APK 的签名证书必须与注入的 keystore 一致。
       # 这一步是"结构上不可能漂移"的保证 —— 参考阅读器开发的
@@ -278,7 +281,7 @@ jobs:
         run: |
           set -o pipefail
           set +e
-          ./gradlew :core:sandbox:testDebugUnitTest --no-daemon > /tmp/unit.log 2>&1
+          ./gradlew :core:sandbox:testDebugUnitTest --parallel --max-workers=8 > /tmp/unit.log 2>&1
           rc=$?
           # 依赖下载偶发失败时重试一次。实测的两种形态：
           #   > Could not download nativeruntime-dist-compat-1.0.16.jar ...
@@ -288,7 +291,7 @@ jobs:
           if [ $rc -ne 0 ] && grep -qE "Could not download|Could not get resource|Too Many Requests|429|Connection timed out|Read timed out" /tmp/unit.log; then
             echo "::warning::依赖下载失败/限流，20s 后重试一次"
             sleep 20
-            ./gradlew :core:sandbox:testDebugUnitTest --no-daemon > /tmp/unit.log 2>&1
+            ./gradlew :core:sandbox:testDebugUnitTest --parallel --max-workers=8 > /tmp/unit.log 2>&1
             rc=$?
           fi
           set -e
