@@ -541,6 +541,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   module-test:
+    # 2026-12-15：缓存预热共享 —— `compile-app` 先跑一次，把 Android SDK + Gradle home 写进
+    # 共享缓存 key；matrix 各 job 在它之后恢复即**直接命中**（不再 8 个 job 竞相下载/竞写同一 key）。
+    # 用 `!cancelled()` 保证 compile-app 被跳过（compile_app=false）时 matrix 仍然照常跑。
+    needs: compile-app
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
