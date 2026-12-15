@@ -16,6 +16,11 @@ name: module-test
 #   module-deps / dup-funcs / change-coupling / golden-contract / injection-points / hook-tables）。
 #   fast-checks 是后来并入的，job 名是历史遗留。**改这些检查请找 `cpp-core-test` job**，
 #   结果在 `fast-checks-report` artifact 的 all.txt 里。
+#
+# ⚠️ 结构变更（2026-12-15）：原 cache-warm + compile-app + module-test(matrix) 三个 job
+#   已合并为单个 `build-and-test`（Gradle --parallel，一次缓存 restore 直供全部模块）。
+#   原因：每个 job 各自 restore 同一份 SDK+Gradle 缓存（~1.7GB × 约 10 次），以及
+#   cache-warm 命中时只是白做一次 restore。失败回退：revert 该次提交即可恢复旧结构。
 
 on:
   workflow_dispatch:
@@ -27,8 +32,10 @@ on:
         description: '分支 / tag / SHA'
         default: 'main'
       modules:
-        description: '要测试的 Gradle 模块（空格分隔）'
-        default: ':core:common :core:virtualization :core:hook :core:sandbox'
+        description: '要测试的 Gradle 模块（空格分隔；留空 = 全部 8 个模块）'
+        # 2026-12-15：旧默认只有 4 个模块，matrix 里 :core:apk / :core:binder / :core:model / :core:framework
+        # 的 compile/test 因 `contains(inputs.modules, matrix.module)` 为假而**静默跳过（假绿）**；已补齐。
+        default: ':core:common :core:virtualization :core:hook :core:sandbox :core:apk :core:binder :core:model :core:framework'
       test_filter:
         description: '可选：只跑匹配的测试类（Gradle --tests 语法；建议只配一个 module）'
         default: ''
@@ -432,97 +439,17 @@ jobs:
           path: /tmp/fast-checks/all.txt
           if-no-files-found: ignore
 
-  # 仅编译 :app（Gradle 会自动带上全部 :feature:*）—— 2026-11-27 新增，用户允许。
-  # 动机：feature/app 层的 Kotlin 类型错误只有编译器能查，而 matrix 只编 :core:*，
-  # 这类错误已两次漏到 container-build（5 分钟）：
-  #   1) CmdReceiver 的 `VmResult` import 路径错；
-  #   2) ProcessSlotsScreen 的 `sealed Effect` 未 when 就取 message。
-  # 只编译、不跑测试、不打包；缓存命中时 ~1–2 分钟。
-  # 需要更快跑 core 测试时可传 compile_app=false 跳过本 job。
-  # 2026-12-15：轻量缓存预热 job —— 只把 Android SDK + Gradle home 写进共享缓存 key（不编译/不跑测试）。
-  # matrix 与 compile-app 都 `needs: cache-warm`：直接命中共享缓存，且不必等更慢的 compile-app。
-  cache-warm:
+  # 2026-12-15：Gradle 并行试验（用户允许「尝试一次，若并行失败就回退」）。
+  # 把原 cache-warm + compile-app + module-test(matrix) 三个 job 合并成一个：
+  #   一次 checkout、一次 SDK 缓存 restore、一次 Gradle home restore，
+  #   一条 Gradle 命令（--parallel）同时编译 :app 与各模块 testDebugUnitTest。
+  # 目的：消除「每个 job 各自 restore 同一份 ~1.7GB 缓存」的重复下载（原约 10 次 → 1 次）。
+  # 失败回退：revert 本 workflow 提交即可恢复 cache-warm / compile-app / module-test 三 job 结构。
+  build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout container source
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ inputs.repo || 'wentureing/ShitJumpingVM' }}
-          ref: ${{ inputs.ref || 'main' }}
-          path: container
-          persist-credentials: false
-          fetch-depth: 1
-
-      - name: Cache Android SDK (shared with container build)
-        id: sdk-cache
-        uses: actions/cache@v4
-        with:
-          path: .android-sdk
-          key: sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-${{ env.CACHE_EPOCH }}
-          restore-keys: |
-            sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-
-
-      - name: Install Android SDK components
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          SDKMAN="$(ls -1 /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)"
-          if [ -z "${SDKMAN:-}" ] || [ ! -x "${SDKMAN}" ]; then
-            SDKMAN="$(command -v sdkmanager || true)"
-          fi
-          if [ -z "${SDKMAN:-}" ]; then
-            echo "::error::sdkmanager not found on runner"; exit 1
-          fi
-          mkdir -p "$ANDROID_SDK_ROOT"
-          yes | "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null 2>&1 || true
-          "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --install \
-            "platforms;${SDK_PLATFORM}" \
-            "build-tools;${BUILD_TOOLS}" \
-            "platform-tools" \
-            "ndk;${NDK_VERSION}" \
-            "cmake;${CMAKE_VERSION}"
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Restore Gradle home
-        id: gradle-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper/dists
-          key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
-          restore-keys: |
-            gradle-home-${{ env.GRADLE_VERSION }}-libs-
-            gradle-home-${{ env.GRADLE_VERSION }}-
-
-      - name: Warm Gradle wrapper + plugin deps
-        working-directory: container
-        run: |
-          set -euo pipefail
-          chmod +x gradlew
-          ./gradlew --no-daemon help
-
-      - name: Save Gradle home (miss only)
-        if: steps.gradle-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper/dists
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-
-  compile-app:
-    needs: cache-warm
-    if: ${{ !cancelled() && inputs.compile_app != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      ALL_MODULES: ':core:common :core:virtualization :core:hook :core:sandbox :core:apk :core:binder :core:model :core:framework'
 
     steps:
       - name: Checkout container source
@@ -534,135 +461,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Cache Android SDK (shared with container build)
-        id: sdk-cache
-        uses: actions/cache@v4
-        with:
-          path: .android-sdk
-          key: sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-${{ env.CACHE_EPOCH }}
-          restore-keys: |
-            sdk-${{ env.SDK_PLATFORM }}-bt${{ env.BUILD_TOOLS }}-ndk${{ env.NDK_VERSION }}-cmake${{ env.CMAKE_VERSION }}-
-
-      - name: Install Android SDK components
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          SDKMAN="$(ls -1 /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)"
-          if [ -z "${SDKMAN:-}" ] || [ ! -x "${SDKMAN}" ]; then
-            SDKMAN="$(command -v sdkmanager || true)"
-          fi
-          if [ -z "${SDKMAN:-}" ]; then
-            echo "::error::sdkmanager not found on runner"; exit 1
-          fi
-          mkdir -p "$ANDROID_SDK_ROOT"
-          yes | "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null 2>&1 || true
-          "$SDKMAN" --sdk_root="$ANDROID_SDK_ROOT" --install \
-            "platforms;${SDK_PLATFORM}" \
-            "build-tools;${BUILD_TOOLS}" \
-            "platform-tools" \
-            "ndk;${NDK_VERSION}" \
-            "cmake;${CMAKE_VERSION}"
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Restore Gradle home
-        id: gradle-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper/dists
-          key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
-          # 修（2026-12-11）：原前缀写成 `libs-${CACHE_EPOCH}-`（= libs-v2-），
-          # 而 key 是 `libs-<hash>-v2` ⇒ 顺序反了，**任何旧缓存都匹配不到**，每次全量下载。
-          # 正确前缀 = `libs-`（任意 hash 都匹配）。
-          restore-keys: |
-            gradle-home-${{ env.GRADLE_VERSION }}-libs-
-            gradle-home-${{ env.GRADLE_VERSION }}-
-
-      - name: Compile :app (pulls in all :feature:*)
-        working-directory: container
-        run: |
-          set -euo pipefail
-          chmod +x gradlew
-          echo "Compiling :app:compileDebugKotlin (all :feature:* are dependencies)"
-          ./gradlew --no-daemon --stacktrace :app:compileDebugKotlin 2>&1 | tee -a /tmp/gradle-app.log
-
-      # 只在没有命中缓存时保存新条目（用旧缓存当基底、按需创建新缓存）⇒ 不会每次都新增一份。
-      - name: Save Gradle home (miss only)
-        if: steps.gradle-cache.outputs.cache-hit != 'true'
-        # matrix 的多个 job 可能同时 save 同一个 key（already-exists），不影响结果
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper/dists
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-
-      - name: Summarize failure
-        if: failure()
-        run: |
-          {
-            echo "### compile-app 失败摘要（:app + :feature:*）"
-            echo ''
-            if [ -f /tmp/gradle-app.log ]; then
-              echo '```'
-              grep -E '^e: |Unresolved reference|error:|FAILED|What went wrong|> Task .* FAILED' /tmp/gradle-app.log \
-                | head -40 || true
-              echo '```'
-            else
-              echo '（没有 /tmp/gradle-app.log —— 失败发生在编译步骤之前）'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  module-test:
-    # 2026-12-15：缓存预热共享 —— 由**轻量 cache-warm** job 先把 SDK + Gradle home 写进共享 key；
-    # matrix 直接 needs: cache-warm（不再等更慢的 compile-app）。`!cancelled()` 保证上游被跳过时仍跑。
-    needs: cache-warm
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      # 模块级并行：每个模块一个 job，互不连坐，墙钟不再叠加。
-      # 用户 2026-11-25：#42/#44 单 job 串行跑到 8 分钟，要求拆分。
-      matrix:
-        # 2026-11-26：补 :core:common —— 日志/诊断相关的单测（DiagChannel / DiagOutput /
-        # CheckResult / DiagnosticsRouter）全在这个模块，之前不在 matrix 里，
-        # 传 modules=":core:common" 只会让三个 job 的测试步骤全部 skip 而**假绿**。
-        # 2026-12-04：补 :core:apk / :core:binder —— R2′-3a 给 binder 加了 core:apk 依赖后，
-        # 这两模块的 Kotlin 编译错误**只有 compile-app 能抓到**（matrix 里没有它们，
-        # 传 modules=":core:apk :core:binder" 会让 4 个 job 全部 skip 而假绿）。
-        # 同时补 :core:model（2 个 test）与 :core:framework（3 个 test）—— 它们有测试却从未在 matrix 里跑过。
-        # 未补：:core:designsystem（纯主题，无 test）、:core:systemserviceproxy（无 test，编译由 compile-app 覆盖）。
-        module: [":core:common", ":core:virtualization", ":core:hook", ":core:sandbox", ":core:apk", ":core:binder", ":core:model", ":core:framework"]
-
-    steps:
-      - name: Checkout container source
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ inputs.repo || 'wentureing/ShitJumpingVM' }}
-          ref: ${{ inputs.ref || 'main' }}
-          path: container
-          persist-credentials: false
-          fetch-depth: 1
-
-      - name: Show target modules
-        run: |
-          echo "repo=${{ inputs.repo || 'wentureing/ShitJumpingVM' }}"
-          echo "ref=${{ inputs.ref || 'main' }}"
-          echo "modules=${{ inputs.modules || ':core:virtualization :core:sandbox' }}"
-          echo "matrix.module=${{ matrix.module }}"
-
-      # 日志通道契约检查（毫秒级，不需要 SDK）：放在测试之前，早了断。
-      # 只跑一个 job，其它 matrix 分支跳过，避免 4 份重复。
       - name: Checkout lint tools (sensor repo)
-        if: matrix.module == ':core:common'
         uses: actions/checkout@v4
         with:
           repository: wentureing/sandboxsensor
@@ -672,11 +471,9 @@ jobs:
           fetch-depth: 1
 
       - name: Diag channel contract (DiagFiles vs native kMarkers)
-        if: matrix.module == ':core:common'
         working-directory: container
         run: node ../sensor/tools/lint/check-diag-channels.mjs .
 
-      # SDK 缓存与 container-build 共用同一套 key（避免重复下载 ~780MB）
       - name: Cache Android SDK (shared with container build)
         id: sdk-cache
         uses: actions/cache@v4
@@ -691,7 +488,7 @@ jobs:
         run: |
           set -euo pipefail
           SDKMAN="$(ls -1 /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)"
-          if [ -z "${SDKMAN:-}" ] || [ ! -x "$SDKMAN" ]; then
+          if [ -z "${SDKMAN:-}" ] || [ ! -x "${SDKMAN}" ]; then
             SDKMAN="$(command -v sdkmanager || true)"
           fi
           if [ -z "${SDKMAN:-}" ]; then
@@ -716,24 +513,14 @@ jobs:
         id: gradle-cache
         uses: actions/cache/restore@v4
         with:
-          # path 必须与 container-build / probe-build **完全一致**。
-          # actions/cache 的 cache version = hash(path + 压缩方式)：
-          # path 不同 -> version 不同 -> 即使 key 存在也匹配不到（restore-keys 也跨不过去）。
-          # 踩过：这里原先写 `~/.gradle/wrapper`（别的 workflow 用 `~/.gradle/wrapper/dists`），
-          # 导致 restore-keys 里的 gradle-home-8.9-v2（691MB，确实存在）永远 miss。
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper/dists
           key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
-          # 修（2026-12-11）：前缀必须是 `libs-`（任意 hash 都匹配）。
-          # 原写法 `libs-${CACHE_EPOCH}-` = `libs-v2-`，与 key 的 `libs-<hash>-v2` 顺序相反 ⇒ 永不命中。
           restore-keys: |
             gradle-home-${{ env.GRADLE_VERSION }}-libs-
             gradle-home-${{ env.GRADLE_VERSION }}-
 
-      # Robolectric 的 android-all-instrumented jar 不走 Gradle 依赖解析，
-      # 由 Robolectric 自己的 Maven 客户端下到 ~/.m2/repository。
-      # 不缓存的话，每个用到 Robolectric 的模块首次跑测试都要重下 ~100MB/SDK。
       - name: Cache Robolectric runtime jars
         uses: actions/cache@v4
         with:
@@ -743,62 +530,77 @@ jobs:
           restore-keys: |
             robolectric-${{ env.ROBOLECTRIC_VERSION }}-
 
-      - name: Diagnose test sources and compiled classes
+      - name: Build & test (single Gradle invocation, --parallel)
+        working-directory: container
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          MODULES="${{ inputs.modules }}"
+          if [ -z "$MODULES" ]; then MODULES="$ALL_MODULES"; fi
+          FILTER="${{ inputs.test_filter || '' }}"
+          TASKS=()
+          if [ "${{ inputs.compile_app }}" != "false" ]; then
+            TASKS+=(":app:compileDebugKotlin")
+          fi
+          for m in $MODULES; do
+            TASKS+=("${m}:compileDebugKotlin" "${m}:testDebugUnitTest")
+          done
+          echo "repo=${{ inputs.repo || 'wentureing/ShitJumpingVM' }} ref=${{ inputs.ref || 'main' }}"
+          echo "modules=$MODULES"
+          echo "tasks=${TASKS[*]}"
+          CMD=(./gradlew --no-daemon --parallel --stacktrace "${TASKS[@]}")
+          if [ -n "$FILTER" ]; then
+            CMD+=(--tests "$FILTER" -DfailOnNoMatchingTests=false)
+          fi
+          "${CMD[@]}" 2>&1 | tee /tmp/gradle.log
+
+      - name: Show diagnostics sequence
+        if: always() && contains(inputs.modules, ':core:common')
+        working-directory: container
+        run: |
+          if [ -f core/common/build/diagnostics/checks-template.txt ]; then
+            echo "===== DIAGNOSTICS SEQUENCE ====="
+            cat core/common/build/diagnostics/checks-template.txt
+            echo "===== END ====="
+          else
+            echo "::warning::core:common 没有 checks-template.txt（DiagnosticsSequenceOutputTest 没执行？）"
+          fi
+
+      - name: Assert tests actually ran
         if: always()
         working-directory: container
         run: |
-          MODULE="${{ matrix.module }}"
-          MOD_DIR=$(echo "${MODULE}" | sed 's|^:||; s|:|/|g')
-          echo "===== module: ${MODULE} (dir=${MOD_DIR}) ====="
-          echo '===== test sources ====='
-          find "${MOD_DIR}/src/test" -name '*.kt' -print 2>/dev/null | head -30 || true
-          echo '===== test-results ====='
-          ls -la "${MOD_DIR}/build/test-results/testDebugUnitTest" 2>/dev/null || echo '(none yet)'
-      # 编译前置（2026-11-26）：本轮 run 45755190655 的教训 ——
-      # 实际是 compileDebugKotlin 失败（嵌套类被当顶层类 import），但 job 名叫「测试」、
-      # 测试报告为空，归因要靠下载 150KB 日志 grep。
-      # 把编译单独拆成一个 step：它红了就是编译错，测试 step 不执行，一眼可辨。
-      # 用 step 而不是独立 job：job 级要重跑 checkout/SDK/Gradle 缓存恢复（约 60s/模块），
-      # 收益不抵成本；step 级同样能单独标红。
-      - name: Compile (debug) — 编译错误在这里就红
-        if: ${{ inputs.modules == '' || contains(inputs.modules, matrix.module) }}
-        working-directory: container
-        run: |
           set -euo pipefail
-          chmod +x gradlew
-          MODULE="${{ matrix.module }}"
-          echo "Compiling: ${MODULE}:compileDebugKotlin"
-          ./gradlew --no-daemon --stacktrace "${MODULE}:compileDebugKotlin" 2>&1 | tee -a /tmp/gradle.log
+          MODULES="${{ inputs.modules }}"
+          if [ -z "$MODULES" ]; then MODULES="$ALL_MODULES"; fi
+          total=0
+          for m in $MODULES; do
+            MOD_DIR=$(echo "$m" | sed 's|^:||; s|:|/|g')
+            XML_DIR="${MOD_DIR}/build/test-results/testDebugUnitTest"
+            if [ ! -d "$XML_DIR" ]; then
+              echo "::error::没有测试结果目录：${XML_DIR}（模块没跑测试）"; exit 1
+            fi
+            t=$(grep -ho 'tests="[0-9]*"' -r "$XML_DIR" --include='*.xml' 2>/dev/null \
+              | sed 's/[^0-9]//g' | awk '{s+=$1} END {print s+0}')
+            classes=$(ls -1 "$XML_DIR"/*.xml 2>/dev/null | wc -l)
+            echo "module=$m testClasses=$classes tests=$t"
+            if [ "${t:-0}" -eq 0 ]; then
+              echo "::error::$m 一个测试都没跑（filter 不匹配或测试被 skip）"; exit 1
+            fi
+            total=$((total + t))
+          done
+          echo "total tests=$total"
 
-      - name: Run module unit tests
-        # matrix 展开后每个 job 只跑自己那个模块；inputs.modules 用于显式指定子集。
-        if: ${{ inputs.modules == '' || contains(inputs.modules, matrix.module) }}
-        working-directory: container
-        run: |
-          set -euo pipefail
-          chmod +x gradlew
-          MODULE="${{ matrix.module }}"
-          FILTER="${{ inputs.test_filter || '' }}"
-          echo "Running: ${MODULE}:testDebugUnitTest filter='${FILTER}'"
-          if [ -n "$FILTER" ]; then
-            ./gradlew --no-daemon --stacktrace "${MODULE}:testDebugUnitTest" \
-              --tests "$FILTER" -DfailOnNoMatchingTests=false 2>&1 | tee -a /tmp/gradle.log
-          else
-            ./gradlew --no-daemon --stacktrace "${MODULE}:testDebugUnitTest" 2>&1 | tee -a /tmp/gradle.log
-          fi
-
-      # 失败时把根因行直接放进 job summary（2026-11-26 新增）：
-      # 不下载日志就能看到 `e: file…Unresolved reference` / `FAILED` / `AssertionError`。
       - name: Summarize failure
         if: failure()
         run: |
           {
-            echo "### module-test 失败摘要（${{ matrix.module }}）"
+            echo "### module-test 失败摘要（build-and-test 单 job）"
             echo ''
             if [ -f /tmp/gradle.log ]; then
               echo '```'
               grep -E '^e: |Unresolved reference|FAILED|AssertionError|expected:|What went wrong|Could not|> Task .* FAILED' /tmp/gradle.log \
-                | head -40 || true
+                | head -60 || true
               echo '```'
               echo ''
               echo '<details><summary>Gradle 日志尾部（最后 40 行）</summary>'
@@ -812,32 +614,8 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # 假绿守卫：2026-11-26 实测 run 45737628896 —— 传 modules=":core:common" 时
-      # 三个 job 的测试步骤全被 skip，job 仍绿，等于什么都没验证。
-      # 这里直接数测试 XML 的 tests= 总和，0 就失败。
-      - name: Assert tests actually ran
-        # 只在"本 job 真的该跑测试"时校验（否则显式指定 modules 会让其它 job 误报红）。
-        if: ${{ always() && (inputs.modules == '' || contains(inputs.modules, matrix.module)) }}
-        working-directory: container
-        run: |
-          set -euo pipefail
-          MOD_DIR=$(echo "${{ matrix.module }}" | sed 's|^:||; s|:|/|g')
-          XML_DIR="${MOD_DIR}/build/test-results/testDebugUnitTest"
-          if [ ! -d "$XML_DIR" ]; then
-            echo "::error::没有测试结果目录：${XML_DIR}（模块没跑测试）"; exit 1
-          fi
-          total=$(grep -ho 'tests="[0-9]*"' -r "$XML_DIR" --include='*.xml' 2>/dev/null \
-            | sed 's/[^0-9]//g' | awk '{s+=$1} END {print s+0}')
-          classes=$(ls -1 "$XML_DIR"/*.xml 2>/dev/null | wc -l)
-          echo "module=${{ matrix.module }} testClasses=$classes tests=$total"
-          if [ "${total:-0}" -eq 0 ]; then
-            echo "::error::${{ matrix.module }} 一个测试都没跑（filter 不匹配或测试被 skip）"; exit 1
-          fi
-
-      # 只在没有命中缓存时保存新条目（用旧缓存当基底、按需创建新缓存）⇒ 不会每次都新增一份。
       - name: Save Gradle home (miss only)
         if: steps.gradle-cache.outputs.cache-hit != 'true'
-        # matrix 的多个 job 可能同时 save 同一个 key（already-exists），不影响结果
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -846,25 +624,8 @@ jobs:
             ~/.gradle/wrapper/dists
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
-      # 诊断序列模板（DiagnosticsSequenceOutputTest 写到 build/diagnostics/）
-      - name: Show diagnostics sequence
-        # 与 Compile/Run 同一条件：显式指定 modules 且不含 :core:common 时本 job 本就不跑测试，
-        # 此时不该报"没有 checks-template.txt"（否则是守卫误报）。
-        if: always() && matrix.module == ':core:common' && (inputs.modules == '' || contains(inputs.modules, matrix.module))
-        working-directory: container
-        run: |
-          if [ -f core/common/build/diagnostics/checks-template.txt ]; then
-            echo "===== DIAGNOSTICS SEQUENCE ====="
-            cat core/common/build/diagnostics/checks-template.txt
-            echo "===== END ====="
-          else
-            echo "::warning::core:common 跑过但没有 checks-template.txt（DiagnosticsSequenceOutputTest 没执行？）"
-          fi
       - name: Publish test report
         if: always()
-        # 报告步骤失败不应该让整个 job 变红（测试本身的失败由上面的 gradlew 步骤决定）。
-        # 踩过：dorny/test-reporter 内部要跑 `git ls-files`，而这里 checkout 的是
-        # 容器源码到 container/ 子目录，工作目录本身不是 git 仓库 -> git exit 128。
         continue-on-error: true
         uses: dorny/test-reporter@v1
         with:
@@ -873,7 +634,6 @@ jobs:
           reporter: java-junit
           fail-on-error: false
           fail-on-empty: false
-          # 在容器仓库里执行，让 reporter 的 git 操作有仓库可用
           working-directory: container
 
       - name: Upload test results
@@ -883,7 +643,6 @@ jobs:
           name: module-test-results
           path: 'container/**/build/reports/tests/testDebugUnitTest/**'
           if-no-files-found: ignore
-
   # =====================================================================
   # 死代码检测（detekt AST 级）—— 独立 job，与上面三个并行，不增加总时长。
   #
