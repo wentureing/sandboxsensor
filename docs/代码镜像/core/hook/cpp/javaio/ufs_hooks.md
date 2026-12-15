@@ -29,3 +29,5 @@
 `::open` 需 `<fcntl.h>`（文件顶部已有）。
 
 > **2026-12-15 骨架**：新增 \hooked_ufs_delete0\ / \hooked_ufs_setPermission0\ / \hooked_ufs_getSpace\（W41 实测缺口；函数体为 \//TODO\ 占位，返回 AOSP 失败值），对应 \install.cpp\ 的 ufsMethods 3 条注册。
+
+> **2026-12-15 已填内容**：delete0（翻译后 unlink）/ setPermission0（chmod mode&07777，4 参 (File;IZZ)Z）/ getSpace（statvfs → f_blocks/f_bfree/f_bavail * f_frsize）；失败计数走 g_java_io_fs_fail + java_io_record。
