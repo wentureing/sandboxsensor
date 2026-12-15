@@ -21,12 +21,17 @@
 
 | 文件 | 定位 | 契约 |
 | --- | --- | --- |
-| `baseline-552280b.txt`（143 行） | **重要测试参考**：阶段一 1.2 拆分后 | 12/12 |
-| `baseline-972e6d5.txt`（108 行） | **成功证据 + 当前 CI 默认基线**：1.1 + M3-1 落地后 | 12/12 |
-| `../输出/记录/证据-golden-46cb88a.txt`（116 行） | **过程证据**：M3-2 影子双写 + D-1′ 后 | **10/12**（缺 `not-rewritten.self-start` / `task.shared-note`） |
+| **`baseline-082a050-javaio1.txt`**（134 行，**当前 CI 默认基线**） | 容器 `082a050`（native 目录化 T0–T8c 完成），`debug.nextvm.javaIo=1` | 12/12 |
+| **`baseline-082a050-javaio0.txt`**（113 行） | 同一容器，`debug.nextvm.javaIo=0`（默认发布态） | 12/12 |
+| `../输出/记录/证据-golden-46cb88a.txt`（116 行） | 过程证据（M3-2 影子双写后） | 10/12（缺 2 条） |
 
-**为什么 `baseline-972e6d5` 仍是 CI 基线**：它是"阶段一 + M3-1 完成"的稳定点，12 条齐全；
-`46cb88a` 是重构中间态，采集场景不全（缺 2 条），**不能当基线**（否则 CI 会因"MISSING"误报回归）。
+**2026-12-15 更换基线**：旧 baseline（`972e6d5` / `552280b` / `507e49f` / `2e05104`）已移到
+`docs/archive/已废弃-golden/`（**不再被 CI 选中**，见该目录 README）。
+采集时**必须先把 via 重装回 slot 0**（`UNINSTALL --es pkg mark.via` → `INSTALL --es path /data/local/tmp/via.apk`）：
+若 via 与 probe 都落在 `jsonSlot=1`，step3 会走成 `conflict: preempted by …` 而缺 **`task.shared-note`**（11/12）。
+
+> 命名约定：`baseline-<容器 sha>-javaio{0,1}.txt`；`pickLatestGolden()` 按文件名排序取最后一份 →
+> 当前选中 `-javaio1`。两份都保留，作为开/关两种开关态的对照基线。
 
 ## 二、采集前提（**不满足会缺契约，别误判成回归**）
 
@@ -35,6 +40,7 @@
 | `hook.bind-begin` / `bind-stubAllocator` / `bind-onGuestStarted` | **容器刚重启**（`initialize()` 才会跑 `bindEngineHooks()`） | 三条全 MISSING |
 | `hook.adopted-orphan` / `adopt-scan` | 有**活孤儿**（进程在、租约/内存态丢）—— 重启容器最容易造：`am force-stop` **杀不掉 guest 进程**（见交接 §6.4） | `adopted-orphan` MISSING |
 | `rewritten.cross-guest` / `not-rewritten.self-start` | 已有 guest（`mark.via`）+ 探针 | 两条 MISSING |
+| **`task.shared-note`** | **via 在 slot 0、probe 在 slot 1**（两实例不能同槽，否则 step3 成 `conflict: preempted`） | 该条 MISSING（2026-12-15 踩过：都 `jsonSlot=1` → 11/12；重装 via 回 slot 0 后 12/12） |
 
 **正确采集姿势**（2026-12-10 实测）：
 
