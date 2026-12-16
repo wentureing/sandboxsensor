@@ -397,7 +397,7 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | 运行时权限 `READ_PHONE_STATE/NUMBERS` | granted | granted | **denied** | 待补 |
 | `networkType` | 20 | 20 | **13** | 待补 |
 | `WifiInfo.getMacAddress()` | SecurityException（无权限） | 返回 02:00… | 返回 02:00… | 按权限语义对齐 |
-| 厂商 OAID 通道 | 仅 `com.vivo.vms` resolve；**bind 被拒** | 同 | 同（bind 同被拒） | 结论：本机厂通道不可用；合成 OAID 待用户决策 |
+| 厂商 OAID 通道 | 旧探针：仅 `com.vivo.vms` resolve，裸 Intent bind 被拒（**调用不对**）；正确入口 `query content://com.vivo.vms.IdProvider/IdentifierId/OAID`，shell 实测返回 `len64`（`persist.sys.identifierid.supported=1`） | 待新探针重测 | 待新探针重测 | 新探针 `OaidProbe` 已按各厂商正确入口重写；是否合成 OAID 待用户决策（见三方对照记录 §五） |
 | 包可见性 | 探针全 NameNotFound | webview/via 可见 | **三者皆可见**（hostPackages 全可见） | 范围待确认 |
 
 **未完成代码（批次 I–V 全部未写）**：`DeviceIdentity/IdentitySource/DeviceIdentityDeriver/IdentityFile/GuestProcessIdentity`、`CmdReceiver IDENTITY_GEN/SHOW/SET`、

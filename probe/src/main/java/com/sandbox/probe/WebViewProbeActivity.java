@@ -421,59 +421,9 @@ public class WebViewProbeActivity extends Activity {
         }
     }
 
-    /** 厂商 OAID 通道可探测性（2026-12-15）：resolveService / bind / provider。 */
+    /** 厂商 OAID 通道（2026-12-15 晚更正）：委托 OaidProbe，按各厂商正确入口调用。 */
     private void oaidProbe() {
-        rec("OAID begin");
-        oaidTry("msa", "com.mdid.msa", "com.mdid.msa", "com.mdid.msa.service.MsaIdService", "com.mdid.msa.action.bindto.service");
-        oaidTry("huawei", "com.huawei.hwid", null, null, "com.uodis.opendevice.OPENIDS_SERVICE");
-        oaidTry("heytap", "com.heytap.openid", "com.heytap.openid", "com.heytap.openid.IdentifyService", "action.com.heytap.openid.OPEN_ID_SERVICE");
-        oaidTry("samsung", "com.samsung.android.deviceidservice", "com.samsung.android.deviceidservice", "com.samsung.android.deviceidservice.DeviceIdService", null);
-        oaidTry("zui", "com.zui.deviceidservice", "com.zui.deviceidservice", "com.zui.deviceidservice.DeviceidService", null);
-        oaidTry("vivo-vms", "com.vivo.vms", null, null, null);
-        oaidTryContent("meizu", "com.meizu.flyme.openidsdk");
-        oaidTryContent("nubia", "cn.nubia.identity");
-        idCall("perm.oplus.ocs.third", () -> String.valueOf(checkSelfPermission("com.oplus.ocs.permission.third")));
-        idCall("perm.asus.msa.SupplementaryDID", () -> String.valueOf(checkSelfPermission("com.asus.msa.SupplementaryDID.ACCESS")));
-        rec("OAID end");
-    }
-
-    private void oaidTry(String tag, String pkg, String compPkg, String compCls, String action) {
-        try {
-            Intent i = new Intent();
-            if (action != null) i.setAction(action);
-            if (compCls != null) i.setClassName(compPkg, compCls);
-            else i.setPackage(pkg);
-            android.content.pm.ResolveInfo ri = getPackageManager().resolveService(i, 0);
-            rec("OAID " + tag + " resolveService=" + (ri == null || ri.serviceInfo == null
-                    ? "null" : (ri.serviceInfo.packageName + "/" + ri.serviceInfo.name)));
-            boolean bound = false;
-            android.content.ServiceConnection conn = new android.content.ServiceConnection() {
-                public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { }
-                public void onServiceDisconnected(android.content.ComponentName n) { }
-            };
-            try {
-                bound = bindService(i, conn, Context.BIND_AUTO_CREATE);
-                if (bound) {
-                    try { unbindService(conn); } catch (Throwable ignore) { }
-                }
-            } catch (Throwable t) {
-                rec("OAID " + tag + " bind EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
-            }
-            rec("OAID " + tag + " bind=" + bound);
-        } catch (Throwable t) {
-            rec("OAID " + tag + " EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
-        }
-    }
-
-    private void oaidTryContent(String tag, String authority) {
-        try {
-            android.content.ContentProviderClient c =
-                    getContentResolver().acquireUnstableContentProviderClient(android.net.Uri.parse("content://" + authority));
-            rec("OAID " + tag + " provider=" + (c == null ? "null" : "open"));
-            if (c != null) c.close();
-        } catch (Throwable t) {
-            rec("OAID " + tag + " provider EX=" + t.getClass().getSimpleName() + ": " + t.getMessage());
-        }
+        OaidProbe.run(this, this::rec);
     }
 
     private void runAll(LinearLayout root) {

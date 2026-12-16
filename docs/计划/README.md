@@ -16,7 +16,7 @@
 1. **环境一致性 = 三方同构**：guest 看到的「路径 / 身份 / 包可见性 / 权限状态」都要与真机普通 app 同构；
    真机抛异常 → 容器抛同类异常；真机返回 null → 才返回 null；**不许“更安全地吞掉/返回 null”**（理念 4）。
 2. **设备标识按 AOSP 分三类处理**：A 公开可读（`Build.*` 继承、`ANDROID_ID` derive）；B 系统锁死（Telephony IMEI/IMSI 等 → 应 `SecurityException`）；
-   C 厂商 OAID 通道（MSA/华为/OPPO/三星/中兴/魅族/努比亚/vivo）→ 需实测可得性，**本机三家实测都只能 resolve `com.vivo.vms`，bind 全被系统拒**。
+   C 厂商 OAID 通道（MSA/华为/OPPO/三星/中兴/魅族/努比亚/vivo）→ **各厂商正确入口已联网核对**（vivo=`ContentResolver.query(content://com.vivo.vms.IdProvider/IdentifierId/OAID)`，不是 bindService）；本机宿主 shell 已证 `com.vivo.vms` provider 可 query 出 64 位 OAID（`persist.sys.identifierid.supported=1`）；新探针 `OaidProbe` 三方重测中。
 3. **包可见性四层模型**（已实现）：宿主全局包名 `packages-global.json` + 容器内部包 + guest 配置（`package-config.json`）+ 全局白名单；
    guest 查询 = 宿主全局包名 + 内部包 + guest 配置；跨容器调用受 guest 白名单 / 全局白名单约束（guest 的 `hiddenHostPackages` 可压过全局白名单）。
 4. **WebView `file://` MIME + via 目录后门**：同一根因（路径真实性）；修则同时拆后门。
@@ -34,7 +34,7 @@
 | **6** | **`networkType`**：宿主/Gaia=20；容器=**13** | telephony 代理未覆盖/返回不同 | 与真机同值 | 同上 |
 | **7** | **`WifiInfo.getMacAddress()`**：宿主（无权限）=SecurityException；容器/Gaia=返回 `02:00:…` | 权限声明差异 + 无权限门控 | 权限语义对齐（无 `ACCESS_WIFI_STATE` 应异常；有则返回 02:00:…） | 同上 |
 | **8** | **包可见性过宽**：容器三者皆可见（wechat/webview/via）；宿主探针全 NameNotFound；Gaia 仅 webview/via 可见 | 四层模型 `hostPackages` 全部可见 | 明确「全局宿主列表可见」是否 intended；若是，记录为设计偏差；否则改回按 guest 白名单 | 同上 |
-| **9** | **厂商 OAID 通道**：三家都仅 `com.vivo.vms` resolve `SetIdService`；**bind 三家都被拒** | 无任何 OAID 实现（探针已加探测） | 判定：本机厂通道不可用（是否要“模拟可用/返回合成 OAID”？需决策） | 同上 |
+| **9** | **厂商 OAID 通道**：旧探针 `272fd0f` 用裸 Intent bind 被拒 → **调用不对**；vivo 正确入口是 `ContentResolver.query(content://com.vivo.vms.IdProvider/IdentifierId/OAID)`（本机 shell 已证 `len64` 返回，`persist.sys.identifierid.supported=1`）；新探针 `OaidProbe` 已按各厂商正确入口重写 | 无任何 OAID 实现（探针已改为正确调用 + `<queries>`/权限前置） | 新探针宿主/容器/Gaia 重测（先排除容器干扰）；若宿主可拿则按理念 4 对齐容器链路，是否合成 OAID 待用户决策 | `../输出/记录/记录-20261215-三方设备指纹对照-宿主容器Gaia.md` §五 |
 | **10** | **WebView `file://` MIME ❌ + via `/storage/emulated/0/vsandbox/<pkg>` 后门仍在** | 未修（getDataDir 合成→text/plain；后门为 workaround） | 见 `../计划/计划-WebView本地根因-ContextUtils-20261214.md`（A/B/C 三选一；P4 拆后门） | `../记录/记录-20261214-*` |
 | **11** | **deepseek 启动 NPE**（`oz6.H0` 读 `oz6.s` 为 null） | 包可见性已修（getPackageInfo 真实返回）但仍崩；AmTrace 看到设备 ID 链全空 + `getHistoricalProcessExitReasons` DUMP 拒绝 | 先做 #1–#5 的标识/权限对齐 → 复测；不行再 baksmali/对照 | `../输出/调研/调研-20261215-deepseek启动路径建模.md`、记录 12-15 |
 | **12** | **`PackageManagerProxy` 拆分（S4d）** | `PackageListPolicy` 尚未拆（proxy 455 行） | 拆完 ≤ ~250 行 | 设计文档 S4 |
@@ -58,7 +58,7 @@
 | 3 | **权限视图同构**（差距 #5） | binder | guest `checkSelfPermission(READ_PHONE_STATE)` 与宿主一致（或按开关记录） |
 | 4 | **`Build.getSerial` / `networkType` / wifi.mac 对齐**（差距 #3/#6/#7） | binder | 与真机同异常类型/报错/返回值 |
 | 5 | **包可见性范围确认**（差距 #8） | binder（政策决策） | 定「hostPackages 全可见」是否 intended，写入设计 |
-| 6 | **厂商 OAID 通道结论**（差距 #9） | 设计/探针 | 记录：本机 bind 全被拒；是否要补合成 OAID 由用户定 |
+| 6 | **探针 OAID 正确调用重测**（差距 #9） | 探针 | 新探针（`OaidProbe`）：宿主 `OAID vivo-OAID … value=len64` 非 allzero；容器/Gaia 同 APK 对照；结论回写记录 §五 |
 | 7 | **WebView MIME / 拆 via 后门**（差距 #10） | Kotlin/WebView | `计划-WebView本地根因-ContextUtils-20261214.md` |
 | 8 | **deepseek NPE 复测**（差距 #11） | 真机 | 对齐 #1–#5 后 deepseek 不再 NPE |
 | 9 | **S4d `PackageListPolicy`**（差距 #12） | binder | `PackageManagerProxy` ≤ ~250 行；`module-test` 绿 |

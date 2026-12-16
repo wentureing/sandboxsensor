@@ -14,6 +14,30 @@
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <uses-permission android:name="android.permission.READ_BASIC_PHONE_STATE" />
 
+    <!-- OAID 通道前置权限（2026-12-15）：仅声明并对照授权状态，不参与伪装。 -->
+    <uses-permission android:name="com.asus.msa.SupplementaryDID.ACCESS" />
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+
+    <!--
+      Android 11+ 包可见性：OAID 厂商服务包必须在 queries 里声明，
+      否则 resolveService/包查询会被系统过滤为 null（无法区分「不存在」与「看不见」）。
+    -->
+    <queries>
+        <package android:name="com.vivo.vms" />
+        <package android:name="com.mdid.msa" />
+        <package android:name="com.huawei.hwid" />
+        <package android:name="com.huawei.hwid.tv" />
+        <package android:name="com.huawei.hms" />
+        <package android:name="com.heytap.openid" />
+        <package android:name="com.coloros.mcs" />
+        <package android:name="com.samsung.android.deviceidservice" />
+        <package android:name="com.zui.deviceidservice" />
+        <package android:name="com.meizu.flyme.openidsdk" />
+        <package android:name="cn.nubia.identity" />
+        <package android:name="com.asus.msa.SupplementaryDID" />
+        <package android:name="com.google.android.gms" />
+    </queries>
+
 
     <!--
       探针 APK：无 UI 交互需求，启动即跑全部探针，通过 logcat(tag=PROBE) 输出报告。
