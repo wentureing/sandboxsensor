@@ -10,8 +10,8 @@
 | 签名 | 作用 | 副作用 / 前提 |
 | --- | --- | --- |
 | `invoke(proxy, method, args): Any?` | `InvocationHandler` 入口：虚拟调用前后 `svcTrace("telephony", …)`；虚拟判定 `manager.isVirtualCallOrArgs(pid, args)` | `pid = safeMyPid()`（-1 表示取不到） |
-| `invokeDispatch(proxy, method, args, isVirtual): Any?` | 虚拟 + `DeviceIdentifierApi.fromMethodName` 命中 → `DeviceIdentifierPolicy.decide(api, Build.VERSION.SDK_INT, MODE_NULL, uid)`：`Throws` 抛 `SecurityException`，`Value` 返回，`PassThrough` 继续；然后按方法名分派 | 所有异常兜底为 `getDefaultForMethod`（不向上抛） |
-| `handleGetDeviceId` / `handleGetImei` / `handleGetSubscriberId` / `handleGetLineNumber` / `handleGetSimOperator` / `handleGetNetworkOperator` / `handleGetSimSerial` / `handleGetSimState` / `handleGetMeid` / `handleGetNetworkType` | 各方法的虚拟返回：有 `deviceProfiles[pid 的 instance]` 用 profile，无则 `invokeOriginalOf`；`getSimState*` 固定 `5`，`getPhoneType` 固定 `1`，`getNetworkType*` 直接转发 | 非虚拟 → `invokeOriginalOf` |
+| `invokeDispatch(proxy, method, args, isVirtual): Any?` | 虚拟 + `DeviceIdentifierApi.fromMethodName` 命中 → `DeviceIdentifierPolicy.decide(api, Build.VERSION.SDK_INT, MODE_NULL, uid)`：`Throws` 抛 `SecurityException`，`Value` 返回，`PassThrough` 继续；然后按方法名分派 | **`SecurityException` 原样重抛**（2026-12-16 起）；其它异常 → `getDefaultForMethod` |
+| `handleGetDeviceId` / `handleGetImei` / `handleGetSubscriberId` / `handleGetLineNumber` / `handleGetSimOperator` / `handleGetNetworkOperator` / `handleGetSimSerial` / `handleGetSimState` / `handleGetMeid` / `handleGetNetworkType` | 各方法的虚拟返回：有 `deviceProfiles[pid 的 instance]` 用 profile，无则 `invokeOriginalOf`；`getSimState*` 固定 `5`，`getPhoneType` 固定 `1`，`getNetworkType*` 直接转发 | 非虚拟 → `invokeOriginalOf`；**`getLine1Number*` 先按 guest 视图判 `READ_PHONE_STATE/READ_SMS/READ_PHONE_NUMBERS`（`manager.guestPermissionGrantedAny`），拒绝 → 抛 `SecurityException("getLine1NumberForDisplay: Neither user <uid> nor current process has …")`** |
 | `getDefaultForMethod(methodName): Any?` | 异常兜底：`*NetworkType*` → 13（LTE）、`*SimState*` → 5、`*PhoneType*` → 1、其它 → null | — |
 | `generateFakeImei` / `generateConsistentDigits` / `luhnCheckDigit` | 确定性伪 IMEI / 摘位数字 / Luhn 校验位 | 纯函数 |
 | `safeMyPid()` / `safeMyUid()` | `android.os.Process.myPid()/myUid()` 的 `runCatching` 包装（失败 -1） | 单测用 android stub 不抛 |
@@ -22,10 +22,11 @@
 | --- | --- | --- | --- |
 | 2026-12-16 从 `SystemServiceProxyManager.kt`（1518-1706 行）迁出，包改为 `com.nextvm.core.binder.proxy.identity` | 拆分（计划 §三.1 #3）：handler 与门面/安装分离 | 等价搬迁（`check-refactor-equivalence` 对照原实现） | `git show 433eae7:<旧路径>` |
 | `invokeOriginalOf` 由 `private` 改 `internal` | 跨包（`proxy` → `proxy.identity`）调用同一顶层实现（不复制第 2 份） | 可见性变更（规则 9） | `node tools/lint/kotlin-lint.mjs --deps SystemServiceProxyManager.kt TelephonyManagerProxyHandler.kt` |
-| `android.os.Process.myPid()/myUid()` 改为 `safeMyPid()/safeMyUid()` | 纯 JVM 单测下 android.jar stub 调 `Process.myPid()` 抛 `RuntimeException("Stub!")`，会让 handler 完全不可测；真机行为等价（永不失败） | 结构性改造（允许不等价，语义等价） | 单测 `TelephonyManagerProxyHandlerTest` 6 条 |
+| `android.os.Process.myPid()/myUid()` 改为 `safeMyPid()/safeMyUid()` | 纯 JVM 单测下 android.jar stub 调 `Process.myPid()` 抛 `RuntimeException("Stub!")`，会让 handler 完全不可测；真机行为等价（永不失败） | 结构性改造（允许不等价，语义等价） | 单测 `TelephonyManagerProxyHandlerTest` 7 条 |
 | 虚拟标识方法固定传 `DeviceIdentifierPolicy.MODE_NULL`（未读 `GuestProcessIdentity` 的配置） | 沿用原实现；配置化在计划 §三.1 #6（`mode` 单一来源） | 待修（现状） | `DeviceIdentifierPolicy` + Gaia §5.6 |
 | 虚拟且 `deviceProfiles` 无该 pid 时 `invokeOriginalOf` 原实现（可能返回宿主真实值） | 沿用原实现；`deviceProfiles` / `registerProcessPid` 目前无生产调用点 | 已知偏差（见计划） | 真机值可被 guest 读到 |
-| `getDefaultForMethod` 对所有异常（含非 `SecurityException`）给默认值而非抛出 | 沿用原实现（旧：UID/package 不匹配时返回安全默认） | **待修（2026-12-16 晚改判：真机无权限抛 `SecurityException`，吞掉会误导 SDK；见记录-20261216-异常被吞缺陷盘点与deepseek权限重评估）** | `TelProxy` tag 的 warn/error 日志 |
+| `getDefaultForMethod` 仅在**非 `SecurityException`** 异常时给默认值；`SecurityException` 自 2026-12-16 起**原样重抛** | 真机无权限抛 `SecurityException`，吞掉会误导 SDK（见记录-20261216-异常被吞缺陷盘点与deepseek权限重评估 §2） | 已修（SecurityException）；非 Security 异常仍默认（中性） | 单测 `security exception propagates to caller`；`TelProxy` warn 日志 |
+| `getLine1Number` / `getLine1NumberForDisplay` 在 guest 视图拒绝时抛 `SecurityException: getLine1NumberForDisplay: Neither user <uid> nor current process has android.permission.READ_PHONE_STATE, android.permission.READ_SMS, or android.permission.READ_PHONE_NUMBERS` | 对齐 Gaia 实测（§5.7：Gaia 关电话权限 → 该文案；宿主/容器有权限时为 `""`）；权限判定走 `SystemServiceProxyManager.guestPermissionGrantedAny`（先 noteUsed 再 decide，取不到 guest 时保守 true） | 对齐真机（2026-12-16） | 单测 `virtual getLine1Number without guest context returns empty`；`svcTrace policy=permission=denied` |
 
 ## 约束与坑
 
