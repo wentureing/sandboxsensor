@@ -34,7 +34,7 @@
 | **6** | **`networkType`**：宿主/Gaia=20；容器=**13** | telephony 代理未覆盖/返回不同 | 与真机同值 | 同上 |
 | **7** | **`WifiInfo.getMacAddress()`**：宿主（无权限）=SecurityException；容器/Gaia=返回 `02:00:…` | 权限声明差异 + 无权限门控 | 权限语义对齐（无 `ACCESS_WIFI_STATE` 应异常；有则返回 02:00:…） | 同上 |
 | **8** | **包可见性过宽**：容器三者皆可见（wechat/webview/via）；宿主探针全 NameNotFound；Gaia 仅 webview/via 可见 | 四层模型 `hostPackages` 全部可见 | 明确「全局宿主列表可见」是否 intended；若是，记录为设计偏差；否则改回按 guest 白名单 | 同上 |
-| **9** | **厂商 OAID 通道**：旧探针 `272fd0f` 裸 Intent bind 被拒 → **调用不对**；vivo 正确入口是 `ContentResolver.query(content://com.vivo.vms.IdProvider/IdentifierId/OAID)`；**新探针 `b9ae0e9` 实测：宿主与容器（`3a61050`）均拿到 `len64:e8****b4`（一致）**，其它厂商通道本机无包/无服务 | 探针 `OaidProbe` 已按正确入口重写（`<queries>` + 权限前置）；容器无需补 OAID 代理（透传即真机行为） | 剩：Gaia 重测；归因 **AAID 宿主≠容器**（`ad****c3` vs `28****1b`）、**容器 `sign.sha1=(none)`**、`ACCESS_WIFI_STATE`/`AD_ID` 权限视图差异 | `../输出/记录/记录-20261215-三方设备指纹对照-宿主容器Gaia.md` §五 |
+| **9** | **厂商 OAID 通道**：旧探针裸 Intent bind 被拒 → **调用不对**；vivo 正确入口 `query(content://com.vivo.vms.IdProvider/IdentifierId/OAID)`；**三方（宿主/容器 `48ca717`/Gaia e5f7480）均 `len64:e8****b4`**；AAID 宿主=Gaia `ad****c3`，容器 `28****1b` | 探针 `Oaid*Step` 正确入口 + `<queries>`；容器无需补 OAID（透传即真机行为） | 剩：AAID 容器差异、容器 `sign.sha1=(none)`、`perm.asus=0`（声明即授）、`wifi.mac`（容器返 02:00… vs 真机 SecurityException）、容器异常文案缺方法名前缀（`getImeiForSlot:`/`getMeidForSlot:`/`getDeviceId:`）、Gaia 本次 `ANDROID_ID`=宿主 | `../输出/记录/记录-20261215-三方设备指纹对照-宿主容器Gaia.md` §5.6 |
 | **10** | **WebView `file://` MIME ❌ + via `/storage/emulated/0/vsandbox/<pkg>` 后门仍在** | 未修（getDataDir 合成→text/plain；后门为 workaround） | 见 `../计划/计划-WebView本地根因-ContextUtils-20261214.md`（A/B/C 三选一；P4 拆后门） | `../记录/记录-20261214-*` |
 | **11** | **deepseek 启动 NPE**（`oz6.H0` 读 `oz6.s` 为 null） | 包可见性已修（getPackageInfo 真实返回）但仍崩；AmTrace 看到设备 ID 链全空 + `getHistoricalProcessExitReasons` DUMP 拒绝 | 先做 #1–#5 的标识/权限对齐 → 复测；不行再 baksmali/对照 | `../输出/调研/调研-20261215-deepseek启动路径建模.md`、记录 12-15 |
 | **12** | **`PackageManagerProxy` 拆分（S4d）** | `PackageListPolicy` 尚未拆（proxy 455 行） | 拆完 ≤ ~250 行 | 设计文档 S4 |
@@ -59,7 +59,7 @@
 | 3 | **权限视图同构**（差距 #5） | binder | guest `checkSelfPermission(READ_PHONE_STATE)` 与宿主一致（或按开关记录） |
 | 4 | **`Build.getSerial` / `networkType` / wifi.mac 对齐**（差距 #3/#6/#7） | binder | 与真机同异常类型/报错/返回值 |
 | 5 | **包可见性范围确认**（差距 #8） | binder（政策决策） | 定「hostPackages 全可见」是否 intended，写入设计 |
-| 6 | **探针 OAID 正确调用重测 / 差异归因**（差距 #9） | 探针/容器 | 宿主+容器已完成（OAID 一致）；剩 Gaia 重测 + AAID 差异 / 容器 `sign.sha1=(none)` / `ACCESS_WIFI_STATE`·`AD_ID` 权限视图归因，结论回写记录 §五 |
+| 6 | **OAID 三方对照已完成 / 差异归因**（差距 #9） | 容器/探针 | 三方 OAID 一致（`e8****b4`）；剩文案方法名前缀、`wifi.mac` 权限语义、`perm.asus`、容器 AAID/`signatures`、Gaia `ANDROID_ID` 复核 → 记录 §5.6 |
 | 7 | **WebView MIME / 拆 via 后门**（差距 #10） | Kotlin/WebView | `计划-WebView本地根因-ContextUtils-20261214.md` |
 | 8 | **deepseek NPE 复测**（差距 #11） | 真机 | 对齐 #1–#5 后 deepseek 不再 NPE |
 | 9 | **S4d `PackageListPolicy`**（差距 #12） | binder | `PackageManagerProxy` ≤ ~250 行；`module-test` 绿 |

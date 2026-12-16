@@ -389,7 +389,7 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 
 | 项 | 真机 | Gaia | 容器（当前） | 计划批次 |
 | --- | --- | --- | --- | --- |
-| `ANDROID_ID` | `91…0d` | **独立 `57…17`** | =宿主（**未派生**） | 批次 II（未做） |
+| `ANDROID_ID` | `91…0d` | **本次 `91…0d`（=宿主；12-13/14 曾为 `57…17`）** | `48ca717`：`b8****76`（派生 ✅） | 已实现（`GuestProcessIdentity.applyAndroidId` + provider 代理） |
 | `getImei/getDeviceId/getImei(slot)` | SecurityException | SecurityException | **null** | 批次 III（未做） |
 | `getMeid` | SecurityException | SecurityException | **返回值** | 批次 III（未做） |
 | `Build.getSerial()` | SecurityException | SecurityException | **IllegalArgumentException(callingPackage/uid)** | 待补 |
@@ -397,7 +397,7 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | 运行时权限 `READ_PHONE_STATE/NUMBERS` | granted | granted | **denied** | 待补 |
 | `networkType` | 20 | 20 | **13** | 待补 |
 | `WifiInfo.getMacAddress()` | SecurityException（无权限） | 返回 02:00… | 返回 02:00… | 按权限语义对齐 |
-| 厂商 OAID 通道 | 旧探针裸 Intent bind 被拒（**调用不对**）；正确入口 `query content://com.vivo.vms.IdProvider/IdentifierId/OAID`；新探针 `b9ae0e9`：宿主 `len64:e8****b4` | 待测 | `3a61050`：`len64:e8****b4`（=宿主，正确） | 结论：vivo OAID 可用且透传即真机行为；剩 AAID 差异 / 容器 `signatures=(none)` / 权限视图归因（三方对照记录 §五） |
+| 厂商 OAID 通道 | 旧探针裸 Intent bind 被拒（**调用不对**）；正确入口 `query content://com.vivo.vms.IdProvider/IdentifierId/OAID`；`e5f7480`：宿主 `len64:e8****b4` | `len64:e8****b4` | `48ca717`：`len64:e8****b4`（=宿主） | 结论：vivo OAID 三家一致且透传即真机行为；剩 AAID 容器差异 / `signatures=(none)` / 文案方法名前缀 / `wifi.mac` / `perm.asus`（三方对照记录 §5.6） |
 | 包可见性 | 探针全 NameNotFound | webview/via 可见 | **三者皆可见**（hostPackages 全可见） | 范围待确认 |
 
 **现有实现是否已接线（2026-12-15 晚调查，详见 `../输出/变更/20261215-探针栈式执行与容器标识接线调查.md` §三）**：
