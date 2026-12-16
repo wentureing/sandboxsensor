@@ -18,6 +18,8 @@ public final class IdentityStack {
         r.add("IDkey", new IdentityKeyStep(act, sink));
         r.add("PKGkey", new PackageKeyStep(act, sink));
         r.add("PKGINFO", new SelfPkgInfoStep(act, sink));
+        r.add("ENV", new EnvDetectStep(act, sink));
+        r.add("ATTEST", new AttestStep(act, sink));
         r.add("OAID", OaidStack.step(act, sink));
         return r;
     }
