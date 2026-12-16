@@ -9,14 +9,14 @@
 
 | 签名 | 作用 | 副作用 / 前提 |
 | --- | --- | --- |
-| `isWebViewStack(frames: Array<StackTraceElement>): Boolean` | 栈帧 `className` 以 `org.chromium.` / `com.android.webview.` / `com.android.org.chromium.` / `com.google.android.webview.` 开头 → true | 纯函数 |
-| `isWebViewThread(threadName: String): Boolean` | 线程名含 `Chromium`（忽略大小写）或以 `Chrome_` 开头 → true（如 `Chrome_ProcessLauncherThread`） | 纯函数 |
+| `isWebViewStack(frames: Array<StackTraceElement>): Boolean` | **只取近栈顶 `MAX_DEPTH=8` 帧**：`className` 以 `org.chromium.` / `com.android.webview.` / `com.android.org.chromium.` / `com.google.android.webview.` 开头 → true | 纯函数；帧数组 `[0]` 为调用点最近帧 |
 
 ## 偏差登记
 
 | 偏差 | 原因 | 类型 | 观测 |
 | --- | --- | --- | --- |
 | 新文件（2026-12-16，用户口径） | 「隐藏 `com.nextvm.app` 导致 WebView `BuildInfo.getAll` `ExceptionInInitializerError`」；用户要求**限制谁知道容器包存在**，而不是 `getPackageInfo` 一律成功 → 只对 WebView 调用方把容器包名映射为 guest 自己 | 修复（缩窄放行面） | `WebViewCallerDetectorTest`；容器 trace 的 `Mapping container PackageInfo … (webview caller)` 日志 |
+| 去掉线程名判据、只认近栈顶 8 帧（2026-12-16 晚） | 实测：探针（普通 app 代码）在 WebView 回调线程里执行时被 `isWebViewThread` 判为 WebView → `getPackageInfo("com.nextvm.app")` 被映射成 guest（`PKGINFO container=pkg:com.sandbox.probe`），等于「谁在 WebView 线程里都能知道映射」；改为只看近栈顶 8 帧的 Chromium 帧（`BuildInfo.getAll` 离栈顶 ≤8 帧） | 收紧（按实测修正） | 探针 `PKGINFO container` 应回到 `EX`/`null`；`WebViewCallerDetectorTest` 的 `only top frames count` |
 
 ## 约束与坑
 
