@@ -53,6 +53,7 @@
 
 | 序 | 任务 | 层 | 判据 |
 | --- | --- | --- | --- |
+| 0 | **把骨架接入现有已接线实现**（调查见 `../输出/变更/20261215-探针栈式执行与容器标识接线调查.md` §三） | binder/model | ① `DeviceIdentifierPolicy` 接 `TelephonyManagerProxyHandler`（`Throws` 绕过 catch 重抛；删假 MEID 分支）；② 补 `deviceProfiles`/`registerProcessPid` 调用点；③ `checkSelfPermission` 代理走 `GuestPermissionPolicy`，`PackageManagerProxy.handleCheckPermission` 拆 `return 0`；④ `ANDROID_ID` 用 `ContentResolverProxy.setSettingsOverride`（已存在，无调用者） |
 | 1 | **批次 III Telephony 异常语义对齐**（差距 #1/#2） | binder（SystemServiceProxyManager） | `getImei/getMeid/getDeviceId/getImei(slot)` 与真机同 `SecurityException`（文案含 `does not meet the requirements to access device identifiers`）；`checks.log` 有 `S identity …` |
 | 2 | **批次 I/II `ANDROID_ID` derive 接线**（差距 #4） | virtualization/binder | guest `ANDROID_ID` = 该实例派生值（≠宿主、≠其它 guest）；Gaia 一致性 |
 | 3 | **权限视图同构**（差距 #5） | binder | guest `checkSelfPermission(READ_PHONE_STATE)` 与宿主一致（或按开关记录） |

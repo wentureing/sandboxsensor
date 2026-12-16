@@ -400,6 +400,18 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | 厂商 OAID 通道 | 旧探针裸 Intent bind 被拒（**调用不对**）；正确入口 `query content://com.vivo.vms.IdProvider/IdentifierId/OAID`；新探针 `b9ae0e9`：宿主 `len64:e8****b4` | 待测 | `3a61050`：`len64:e8****b4`（=宿主，正确） | 结论：vivo OAID 可用且透传即真机行为；剩 AAID 差异 / 容器 `signatures=(none)` / 权限视图归因（三方对照记录 §五） |
 | 包可见性 | 探针全 NameNotFound | webview/via 可见 | **三者皆可见**（hostPackages 全可见） | 范围待确认 |
 
+**现有实现是否已接线（2026-12-15 晚调查，详见 `../输出/变更/20261215-探针栈式执行与容器标识接线调查.md` §三）**：
+
+| 能力 | 原实现接线状态 | 骨架 vs 原实现 |
+| --- | --- | --- |
+| Telephony 代理 | **已接线**（`installAllProxies` → `installTelephonyProxy`，`TelephonyManagerProxyHandler`） | 原位置更好；把 `DeviceIdentifierPolicy` 接进 handler（并删 `catch(SecurityException)` 吞异常 + 假 MEID 分支） |
+| `deviceProfiles` / `registerProcessPid` | **未接线**（无生产调用者，`SystemServiceProxyManager.kt:289` 注释写明） | 先补调用点，否则 handler 永远走 fallback |
+| `ANDROID_ID` | **半接线**：`ContentResolverProxy` 已装、`handleSettingsQuery` 读 `settingsOverrides`；`setSettingsOverride` 无调用者；`IdentitySpoofingEngine` 只 `initialize()`（其余死代码） | 骨架更好（per-guest + 文件源）；实现时搬旧生成算法、`IdentitySpoofingEngine` 标废弃 |
+| 权限视图 | **部分接线**：`VirtualPermissionManager` 已 `initializePermissions`+`grantAllPermissions`；`PackageManagerProxy.handleCheckPermission` 返回 0（auto-grant）；**`Context.checkSelfPermission`（PermissionManager/AMS）无代理** → 探针 -1 | 骨架决策更好；接 `checkSelfPermission` 路径 + 把 `return 0` 改走 `GuestPermissionPolicy` |
+| `networkType` | **已接线**：`handleGetNetworkType` 硬编码 13 | 改原 handler（真机/Gaia=20） |
+| `WifiInfo.getMacAddress` | **已接线但失效**：`installWifiProxy` 取 `getDeviceProfile(currentGuestPackage())`（key 错）+ `deviceProfiles` 空 | 先修权限视图，再改 profile key |
+| `Build.getSerial` / `Build.*` | **未接线**（`IdentitySpoofingEngine.spoofSerial/spoofBuildFields` 无调用者） | 不要直接接 `applyDeviceProfile`（全局改 Build） |
+
 **骨架已落（2026-12-15，容器 `2fa216e`，零行为变化）**：
 `core/model/.../identity/DeviceIdentity.kt`、`DeviceIdentityDeriver.kt`、`IdentityFile.kt`、`DeviceIdentifierPolicy.kt`、`GuestPermissionPolicy.kt`，
 `core/virtualization/.../identity/GuestProcessIdentity.kt`；`GuestApplicationBinder.bindApplication` 挂 `install` 占位；`CmdReceiver` 增 `IDENTITY_GEN/SHOW/SET` 占位（只记 `state=stub`）。
