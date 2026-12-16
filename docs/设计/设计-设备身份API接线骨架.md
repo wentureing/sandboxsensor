@@ -382,3 +382,23 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | `dev.maxMemory` | **512MB** | 256MB（同真机） | F6 我们独有 |
 
 > 完整 20 项对照见 `../输出/记录/记录-20261213-Java层能力容器内外对比.md` §六。
+
+### 11.5 2026-12-15 三方对照后的执行状态（宿主 / 容器 / Gaia，探针 `272fd0f`）
+
+> 数据：`../输出/记录/记录-20261215-三方设备指纹对照-宿主容器Gaia.md`。理念依据：`设计-项目设计理念.md` 理念 4「行为真实」。
+
+| 项 | 真机 | Gaia | 容器（当前） | 计划批次 |
+| --- | --- | --- | --- | --- |
+| `ANDROID_ID` | `91…0d` | **独立 `57…17`** | =宿主（**未派生**） | 批次 II（未做） |
+| `getImei/getDeviceId/getImei(slot)` | SecurityException | SecurityException | **null** | 批次 III（未做） |
+| `getMeid` | SecurityException | SecurityException | **返回值** | 批次 III（未做） |
+| `Build.getSerial()` | SecurityException | SecurityException | **IllegalArgumentException(callingPackage/uid)** | 待补 |
+| `getSubscriberId/getSimSerialNumber` | SecurityException | SecurityException | SecurityException（同型） | ✅ 同型 |
+| 运行时权限 `READ_PHONE_STATE/NUMBERS` | granted | granted | **denied** | 待补 |
+| `networkType` | 20 | 20 | **13** | 待补 |
+| `WifiInfo.getMacAddress()` | SecurityException（无权限） | 返回 02:00… | 返回 02:00… | 按权限语义对齐 |
+| 厂商 OAID 通道 | 仅 `com.vivo.vms` resolve；**bind 被拒** | 同 | 同（bind 同被拒） | 结论：本机厂通道不可用；合成 OAID 待用户决策 |
+| 包可见性 | 探针全 NameNotFound | webview/via 可见 | **三者皆可见**（hostPackages 全可见） | 范围待确认 |
+
+**未完成代码（批次 I–V 全部未写）**：`DeviceIdentity/IdentitySource/DeviceIdentityDeriver/IdentityFile/GuestProcessIdentity`、`CmdReceiver IDENTITY_GEN/SHOW/SET`、
+`setSettingsOverride` 调用点、Telephony 显式异常语义、`Build` spoofer、签名/MAC/AAID。

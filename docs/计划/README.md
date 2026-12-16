@@ -8,15 +8,60 @@
 
 ---
 
-## 一、现在做（12-15）
+## 〇、最新目标（2026-12-15 晚，三方对照之后）
+
+> 判定依据：`../输出/记录/记录-20261215-三方设备指纹对照-宿主容器Gaia.md`（探针 `272fd0f`，宿主/容器/Gaia）；
+> `../设计/设计-项目设计理念.md` 理念 4「行为真实」。
+
+1. **环境一致性 = 三方同构**：guest 看到的「路径 / 身份 / 包可见性 / 权限状态」都要与真机普通 app 同构；
+   真机抛异常 → 容器抛同类异常；真机返回 null → 才返回 null；**不许“更安全地吞掉/返回 null”**（理念 4）。
+2. **设备标识按 AOSP 分三类处理**：A 公开可读（`Build.*` 继承、`ANDROID_ID` derive）；B 系统锁死（Telephony IMEI/IMSI 等 → 应 `SecurityException`）；
+   C 厂商 OAID 通道（MSA/华为/OPPO/三星/中兴/魅族/努比亚/vivo）→ 需实测可得性，**本机三家实测都只能 resolve `com.vivo.vms`，bind 全被系统拒**。
+3. **包可见性四层模型**（已实现）：宿主全局包名 `packages-global.json` + 容器内部包 + guest 配置（`package-config.json`）+ 全局白名单；
+   guest 查询 = 宿主全局包名 + 内部包 + guest 配置；跨容器调用受 guest 白名单 / 全局白名单约束（guest 的 `hiddenHostPackages` 可压过全局白名单）。
+4. **WebView `file://` MIME + via 目录后门**：同一根因（路径真实性）；修则同时拆后门。
+5. **deepseek 启动 NPE**：`getPackageInfo(com.tencent.mm)` 已能返回真实值，但 NPE 仍在 → 需查设备标识/初始化链（AmTrace 已能看到全量 AMS 调用）。
+
+### 〇·1 对照「还需要实现的部分」（按差距，**重点**）
+
+| # | 差距（容器 vs 真机/Gaia） | 现状（代码） | 目标 | 证据 |
+| --- | --- | --- | --- | --- |
+| **1** | **`telephony.getImei/getDeviceId/getImei(slot)`**：真机/Gaia=SecurityException；容器=**null** | `SystemServiceProxyManager` 仍走旧回落（`getDeviceProfileForPid` 空表→原调用），且部分分支返回 null | 按 AOSP：Android 10+ 普通 app 抛 `SecurityException`（同 type/文案）；`mode=null reason=api29-lock` 日志 | 三方对照 §二·补 |
+| **2** | **`telephony.getMeid`**：真机/Gaia=SecurityException；容器=**返回值** `len14:58****59` | 未接批次 III | 同上（同样抛异常，不给值） | 同上 |
+| **3** | **`Build.getSerial()`**：真机/Gaia=SecurityException(uid…)；容器=`IllegalArgumentException: Invalid callingPackage or callingPackage does not belong to caller's uid` | PackageManager 身份校验（callingPackage/uid）未一致 | 与真机同异常类型/文案 | 同上 |
+| **4** | **`ANDROID_ID`**：Gaia 独立（`57…17`）、容器=宿主（`91…0d`） | `ContentResolverProxy.setSettingsOverride` **无调用者**；`IdentitySpoofingEngine` 只 `initialize()` | 按设计：`GuestProcessIdentity`/落盘 `identity.json` + `setSettingsOverride(instanceId,"android_id", derive)`（默认 derive，可 host） | 同上 |
+| **5** | **运行时权限状态**：宿主/Gaia `READ_PHONE_STATE/READ_PHONE_NUMBERS`=granted；**容器全 denied** | `checkSelfPermission` 代理口径未与宿主同构（A2 降级记录） | guest 权限视图与宿主一致（或按开关） | 同上 |
+| **6** | **`networkType`**：宿主/Gaia=20；容器=**13** | telephony 代理未覆盖/返回不同 | 与真机同值 | 同上 |
+| **7** | **`WifiInfo.getMacAddress()`**：宿主（无权限）=SecurityException；容器/Gaia=返回 `02:00:…` | 权限声明差异 + 无权限门控 | 权限语义对齐（无 `ACCESS_WIFI_STATE` 应异常；有则返回 02:00:…） | 同上 |
+| **8** | **包可见性过宽**：容器三者皆可见（wechat/webview/via）；宿主探针全 NameNotFound；Gaia 仅 webview/via 可见 | 四层模型 `hostPackages` 全部可见 | 明确「全局宿主列表可见」是否 intended；若是，记录为设计偏差；否则改回按 guest 白名单 | 同上 |
+| **9** | **厂商 OAID 通道**：三家都仅 `com.vivo.vms` resolve `SetIdService`；**bind 三家都被拒** | 无任何 OAID 实现（探针已加探测） | 判定：本机厂通道不可用（是否要“模拟可用/返回合成 OAID”？需决策） | 同上 |
+| **10** | **WebView `file://` MIME ❌ + via `/storage/emulated/0/vsandbox/<pkg>` 后门仍在** | 未修（getDataDir 合成→text/plain；后门为 workaround） | 见 `../计划/计划-WebView本地根因-ContextUtils-20261214.md`（A/B/C 三选一；P4 拆后门） | `../记录/记录-20261214-*` |
+| **11** | **deepseek 启动 NPE**（`oz6.H0` 读 `oz6.s` 为 null） | 包可见性已修（getPackageInfo 真实返回）但仍崩；AmTrace 看到设备 ID 链全空 + `getHistoricalProcessExitReasons` DUMP 拒绝 | 先做 #1–#5 的标识/权限对齐 → 复测；不行再 baksmali/对照 | `../输出/调研/调研-20261215-deepseek启动路径建模.md`、记录 12-15 |
+| **12** | **`PackageManagerProxy` 拆分（S4d）** | `PackageListPolicy` 尚未拆（proxy 455 行） | 拆完 ≤ ~250 行 | 设计文档 S4 |
+
+### 〇·2 已经做完（不要再做）
+
+- W45 包白名单 + 跨包启动门（容器 `793cbd0` 真机验证：未白名单 start → `not installed in sandbox`；白名单后放行；配置恢复）；
+- 四层包可见性模型（`packages-global.json` + guest `package-config.json` + 虚拟包可见性 + 全局白名单）；旧配置结构不迁移（直接重写新空模板）；
+- 探针设备指纹全量快照 + 厂商 OAID 通道探测（默认 Activity，W 级 logcat；`272fd0f`）+ 三方对照记录；
+- CI：`module-test` 单 job `build-and-test`（Gradle `--parallel --max-workers=8`，一次缓存 restore）；容器构建同参数；
+- 计划目录 11 月旧计划归档/废弃；`STATUS.md` / `README.md` / `计划/README.md` 重写；`AGENTS.md` 同步 CI 并行/代理异常/复用脚本/探针 108 项/行为真实理念。
+
+---
+
+## 一、现在做（12-15 晚）
 
 | 序 | 任务 | 层 | 判据 |
 | --- | --- | --- | --- |
-| 1 | **实机验证**：装 `container #282`（`a232166`）+ `probe #116`（`313d2ac`，W45）→ 跑 W45（容器/宿主对照） | 真机 | `w45-result.txt`：白名单前 `getPackageInfo` 为 null / 未白名单 start 显示 `not installed in sandbox`；临时加白名单后变真实值并恢复原配置 |
-| 2 | **deepseek 白名单复测**：给 deepseek 实例写 `visibleHostPackages=["com.tencent.mm"]` | 真机 | 启动不再 NPE（崩溃见 `../输出/调研/调研-20261215-deepseek启动路径建模.md`） |
-| 3 | **S4d `PackageListPolicy`** | binder | 拆出 installed/uid/权限查询；`PackageManagerProxy` ≤ ~250 行；`module-test` 绿 |
-| 4 | **路径系统收尾** | native/Kotlin | 删旧 `path_rules::is_path_hidden(HiddenSet,…)`（无生产调用）；`libTranslate=1` 下 W40 验证 libmonochrome 翻译对 W2 的影响 |
-| 5 | **探针/文档同步**：W43–W45 说明、golden README、`册-测试与CI.md`、`操作-单轮开发测试流程.md` | 文档 | 文档与 CI 实际结构一致 |
+| 1 | **批次 III Telephony 异常语义对齐**（差距 #1/#2） | binder（SystemServiceProxyManager） | `getImei/getMeid/getDeviceId/getImei(slot)` 与真机同 `SecurityException`（文案含 `does not meet the requirements to access device identifiers`）；`checks.log` 有 `S identity …` |
+| 2 | **批次 I/II `ANDROID_ID` derive 接线**（差距 #4） | virtualization/binder | guest `ANDROID_ID` = 该实例派生值（≠宿主、≠其它 guest）；Gaia 一致性 |
+| 3 | **权限视图同构**（差距 #5） | binder | guest `checkSelfPermission(READ_PHONE_STATE)` 与宿主一致（或按开关记录） |
+| 4 | **`Build.getSerial` / `networkType` / wifi.mac 对齐**（差距 #3/#6/#7） | binder | 与真机同异常类型/报错/返回值 |
+| 5 | **包可见性范围确认**（差距 #8） | binder（政策决策） | 定「hostPackages 全可见」是否 intended，写入设计 |
+| 6 | **厂商 OAID 通道结论**（差距 #9） | 设计/探针 | 记录：本机 bind 全被拒；是否要补合成 OAID 由用户定 |
+| 7 | **WebView MIME / 拆 via 后门**（差距 #10） | Kotlin/WebView | `计划-WebView本地根因-ContextUtils-20261214.md` |
+| 8 | **deepseek NPE 复测**（差距 #11） | 真机 | 对齐 #1–#5 后 deepseek 不再 NPE |
+| 9 | **S4d `PackageListPolicy`**（差距 #12） | binder | `PackageManagerProxy` ≤ ~250 行；`module-test` 绿 |
 
 ## 二、排在后面
 
