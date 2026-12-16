@@ -125,15 +125,29 @@ jobs:
           # 避免 Maven Central 429（实测 junit:junit:4.13.2 POM 被限流）。
           # hashFiles 让 libs 变更（如 junit 升版）时自然失效。
           #
-          # 2026-12-16：key 末尾加 run_id → 每次都能把新的 ~/.gradle/caches
-          # （含 build-cache-1 编译产物缓存）写回；restore-keys 恢复到最近一份。
-          # 原固定 key 时 cache hit 后 actions/cache 不再保存（"not saving cache"），
-          # build-cache-1 永远是首份旧内容 → 新代码的编译任务进不了缓存。
-          key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}-${{ github.run_id }}
+          # 依赖缓存：固定 key（libs hash 变才失效）；build-cache-1 不在这里滚动
+          # （见下方「Gradle build cache (rolling)」：单独恢复/保存）。
+          key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
           restore-keys: |
             gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}-
             gradle-home-${{ env.GRADLE_VERSION }}-libs-
             gradle-home-${{ env.GRADLE_VERSION }}-
+
+      # 2026-12-16：依赖快照（~/.gradle/caches 整目录）里带的是旧 build-cache-1；
+      # 删掉后由下面的滚动 cache 提供「最近一份」编译产物缓存（内容寻址，Gradle 自己处理失效）。
+      - name: Drop build-cache from deps cache snapshot
+        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+
+      # build-cache-1 单独滚动：key 每次新（run_id），restore-keys 恢复最近一份；
+      # 构建后保存同 key 的新快照（actions/cache 的 key 不可变，所以必须换 key 才能写回）。
+      - name: Restore Gradle build cache (rolling)
+        id: gradle-bc-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-bc-${{ env.CACHE_EPOCH }}-${{ github.run_id }}
+          restore-keys: |
+            gradle-bc-${{ env.CACHE_EPOCH }}-
 
       # 测试依赖预热（junit 等）。
       # 实测 Maven Central 会对 runner 返回 429 Too Many Requests：
@@ -208,6 +222,14 @@ jobs:
       # 构建后校验：APK 的签名证书必须与注入的 keystore 一致。
       # 这一步是"结构上不可能漂移"的保证 —— 参考阅读器开发的
       # "Require release keystore" 思路，用失败而不是警告。
+      # 保存 build-cache-1 滚动快照（新 key = run_id）；构建失败也保存（always）。
+      - name: Save Gradle build cache (rolling)
+        if: always() && steps.gradle-bc-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-bc-${{ env.CACHE_EPOCH }}-${{ github.run_id }}
+
       - name: Verify APK signature matches keystore
         run: |
           set -euo pipefail
