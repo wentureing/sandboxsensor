@@ -417,4 +417,7 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 `core/virtualization/.../identity/GuestProcessIdentity.kt`；`GuestApplicationBinder.bindApplication` 挂 `install` 占位；`CmdReceiver` 增 `IDENTITY_GEN/SHOW/SET` 占位（只记 `state=stub`）。
 镜像文档：`../代码镜像/core/model/identity/*.md`、`../代码镜像/core/virtualization/identity/GuestProcessIdentity.md`；变更记录：`../输出/变更/20261215-容器设备身份与标识策略骨架.md`。
 
-**未写实现（批次 I–V 全部未实现，骨架内为 `TODO`）**：deriver/文件读写、`setSettingsOverride` 调用点、Telephony 显式异常接入（`TelephonyManagerProxyHandler`）、权限视图接入、`Build` spoofer、签名/MAC/AAID。
+**已实现（2026-12-15 晚，见 `../输出/变更/20261215-容器设备身份实现进度.md`）**：
+`6eea47f` 纯逻辑+单测；`5f0d3b6` 接线（Telephony `DeviceIdentifierPolicy`、`ActivityManagerProxy.checkPermissionForDevice`、PM `checkPermission`、`GuestProcessIdentity` 读文件、`CmdReceiver IDENTITY_*`、wifi profile key）；`17d92a2` 编译修复；
+`00717b2` `Build.getSerial` 代理（`device_identifiers`）、`ANDROID_ID` 写 `Settings$Secure.sNameValueCache.mValues`、旧 `IdentitySpoofingEngine` 标 `@Deprecated`。
+**仍未实现**：`IPermissionManager.checkPermission` 代理、`deviceProfiles`/`registerProcessPid` 生产调用点、`Build.*` 字段 spoofer、签名/MAC/AAID。
