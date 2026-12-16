@@ -25,7 +25,7 @@
 | `android.os.Process.myPid()/myUid()` 改为 `safeMyPid()/safeMyUid()` | 纯 JVM 单测下 android.jar stub 调 `Process.myPid()` 抛 `RuntimeException("Stub!")`，会让 handler 完全不可测；真机行为等价（永不失败） | 结构性改造（允许不等价，语义等价） | 单测 `TelephonyManagerProxyHandlerTest` 6 条 |
 | 虚拟标识方法固定传 `DeviceIdentifierPolicy.MODE_NULL`（未读 `GuestProcessIdentity` 的配置） | 沿用原实现；配置化在计划 §三.1 #6（`mode` 单一来源） | 待修（现状） | `DeviceIdentifierPolicy` + Gaia §5.6 |
 | 虚拟且 `deviceProfiles` 无该 pid 时 `invokeOriginalOf` 原实现（可能返回宿主真实值） | 沿用原实现；`deviceProfiles` / `registerProcessPid` 目前无生产调用点 | 已知偏差（见计划） | 真机值可被 guest 读到 |
-| `getDefaultForMethod` 对所有异常（含非 `SecurityException`）给默认值而非抛出 | 沿用原实现（旧：UID/package 不匹配时返回安全默认） | 设计选择 | `TelProxy` tag 的 warn/error 日志 |
+| `getDefaultForMethod` 对所有异常（含非 `SecurityException`）给默认值而非抛出 | 沿用原实现（旧：UID/package 不匹配时返回安全默认） | **待修（2026-12-16 晚改判：真机无权限抛 `SecurityException`，吞掉会误导 SDK；见记录-20261216-异常被吞缺陷盘点与deepseek权限重评估）** | `TelProxy` tag 的 warn/error 日志 |
 
 ## 约束与坑
 
