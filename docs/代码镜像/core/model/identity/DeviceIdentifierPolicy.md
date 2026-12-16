@@ -17,8 +17,8 @@
 
 | 偏差 | 原因 | 类型 | 观测 |
 | --- | --- | --- | --- |
-| 骨架阶段全部 `TODO()` | 批次 III 未做；先立策略，不改现有 handler 行为 | 待实现 | 实现后 `SystemServiceProxyManagerIdentityTest` 扩充 |
-| 目标异常文案 `The uid <uid> does not meet the requirements to access device identifiers` | 对齐真机/Gaia 实测（理念 4 行为真实） | 必要偏差（对齐 AOSP） | `checks.log` 记 `S identity api=... outcome=throw` |
+| 已实现（2026-12-15/16）：`decide` 返回 `Throws(SecurityException, "<方法前缀> The uid <uid> does not meet …")`；`messagePrefix` 按 API 给前缀（`getImeiForSlot: ` / `getMeidForSlot: ` / `getDeviceId: ` / `getSubscriberIdForSubscriber: ` / `getIccSerialNumber: ` / `getSerial: `） | 对齐真机/Gaia 实测文案（Gaia §5.6：带方法名前缀；`getDeviceId` 不是 `getDeviceIdWithFeature` 前缀） | 必要偏差（对齐 AOSP） | `DeviceIdentifierPolicyTest`（前缀断言） |
+| 另：`getDeviceIdWithFeature` 映射到 `DEVICE_ID`，`isLockedApi(api, sdkInt)` 用 `api` 查 lockSdk | AOSP `TelephonyManager.getDeviceId()` → `ITelephony.getDeviceIdWithFeature`；`isLockedApi` 的 `api` 原先未用（detekt `UnusedParameter`） | 修复 | detekt 不再报该条 |
 
 ## 约束与坑
 

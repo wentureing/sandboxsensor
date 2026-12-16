@@ -9,7 +9,7 @@
 
 | 签名 | 作用 | 副作用 / 前提 |
 | --- | --- | --- |
-| `decide(packageName, permission, instanceId, overrides, hostGranted): PermissionDecision` | overrides 优先 → 配置 + used → `PermissionViewPolicy` | 读文件 + 反射查权限信息 |
+| `decide(packageName, permission, instanceId, declaredPermissions, overrides, hostGranted): PermissionDecision` | overrides 优先 → 配置 + declared + used → `PermissionViewPolicy` | 读文件 + 反射查权限信息 |
 | `noteUsed(packageName, permission)` | 记录 used | 内存 |
 | `instanceDir(instanceId): File?` | `<files>/virtual/data/<instance>` | 纯计算 |
 
@@ -17,7 +17,7 @@
 
 | 偏差 | 原因 | 类型 | 观测 |
 | --- | --- | --- | --- |
-| 新类（骨架） | 统一 `ActivityManagerProxy`/`PackageManagerProxy`/wifi 三处重复的权限决策 | 设计选择 | 接线后查 `source` |
+| 已接线：`ActivityManagerProxy.handleCheckPermissionForGuest`、`PackageManagerProxy.handleCheckPermission`/`handleCheckUidPermission`（2026-12-16） | 统一三处重复的权限决策；`noteUsed` 在 `decide` 之前（用到的权限即计入 used） | 行为变更（新配置生效；`perm.asus` 等未定义权限转 denied） | `source` 字段 + `Timber` `checkPermission … -> 0/-1 (source)` |
 
 ## 约束与坑
 
