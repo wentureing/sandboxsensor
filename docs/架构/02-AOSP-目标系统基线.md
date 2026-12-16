@@ -134,6 +134,29 @@
 
 > 注意：分版本的 `behavior-changes-1X`（targetSdk 相关）才是真正的约束来源，`behavior-changes-all` 只含全应用变更。上文第 3 节的**动态代码加载只读**就只在 `a14-behavior-14.txt` 里，`behavior-changes-all` 中查不到——最初按后者检索会漏掉。
 
+### 4.1 本地 AOSP **源码**副本（`_ref/aosp/src/`，2026-12-15 整理）
+
+> 检查代理/系统 API 的真实行为前先看这里，**不要重复下载**。清单：`_ref/aosp/src/SOURCES.md`；
+> 说明文档：`_ref/aosp/README.md` §三。
+
+- **版本**：Android 15（`refs/heads/android15-release`；设备 API 35）
+- **位置**：`_ref/aosp/src/`（平铺文件名；AOSP 版权头）
+- **云端仓库（官方）**：`https://android.googlesource.com/platform/frameworks/base/`（换分支/文件按 `+/refs/heads/android15-release/<path>?format=TEXT`）
+- **云端镜像**：`https://github.com/aosp-mirror/platform_frameworks_base`
+  （raw：`https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/android15-release/<path>`）
+- **其它模块**：Wifi → `platform/packages/modules/Wifi`；Permission UI → `platform/packages/modules/Permission`；按 `package` 与 AOSP 标准目录对应
+- **抓取脚本**：`tools/misc/fetch-aosp-src.mjs "<googlesource ?format=TEXT URL>" <out.java>`
+  （走 `127.0.0.1:12450` 代理 + base64 解码；旧 `tools/tmp/` 副本不入库，已弃用）
+
+| 本地文件 | 关键结论（已核对 AOSP） |
+| --- | --- |
+| `ContextImpl.java` | `checkSelfPermission` → `checkPermission(perm, myPid, myUid)` → `PermissionManager.checkPermission(perm, pid, uid, deviceId)` |
+| `PermissionManager.java` | `checkPermissionUncached` → **`IActivityManager.checkPermissionForDevice(permission, pid, uid, deviceId)`**（结果有 `PropertyInvalidatedCache`）；`checkPackageNamePermissionUncached` → `IPermissionManager.checkPermission(pkg, perm, deviceId, userId)` |
+| `IPermissionManager.aidl` | `checkPermission(pkg, perm, deviceId, userId)`、`checkUidPermission(uid, perm, deviceId)`；服务名 `permissionmgr`（设备 `service list` 已证） |
+| `ApplicationPackageManager.java` | `pm.checkPermission(perm, pkg)` → `PermissionManager.checkPackageNamePermission` |
+| `TelephonyManager.java` | `getImei`→`ITelephony.getImeiForSlot`；`getMeid`→`getMeidForSlot`；`getDeviceId`→`getDeviceIdWithFeature`；`getDataNetworkType`→`getDataNetworkTypeForSubscriber` |
+| `Build.java` | **`Build.getSerial()` 走 `IDeviceIdentifiersPolicyService.getSerialForPackage(callingPackage, null)`**（不是 ITelephony）→ 要改它需代理该 service 或改 `ActivityThread.currentApplication().getPackageName()` 一致性 |
+
 ---
 
 ## 5. 设备与验证矩阵（基线）
