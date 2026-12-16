@@ -461,11 +461,42 @@ public class WebViewProbeActivity extends Activity {
         synchronized (this) {
             snapshot = new ArrayList<>(lines);
         }
-        Log.w(TAG, "===== WVP REPORT BEGIN (" + snapshot.size() + " lines) =====");
-        for (String l : snapshot) {
-            Log.w(TAG, "R| " + l);
+        int total = snapshot.size();
+        Log.w(TAG, "===== WVP REPORT BEGIN (" + total + " lines) =====");
+        int sent = 0;
+        for (int i = 0; i < total; i++) {
+            String l = snapshot.get(i);
+            String prefix = "R|" + (i + 1) + "/" + total + "| ";
+            if (l.length() > 3000) {
+                int off = 0;
+                int part = 0;
+                while (off < l.length()) {
+                    int end = Math.min(l.length(), off + 3000);
+                    Log.w(TAG, (part == 0 ? prefix : "R|" + (i + 1) + "+| ")
+                            + l.substring(off, end));
+                    off = end;
+                    part++;
+                    sent++;
+                    throttleLogcat(sent);
+                }
+            } else {
+                Log.w(TAG, prefix + l);
+                sent++;
+                throttleLogcat(sent);
+            }
         }
         Log.w(TAG, "===== WVP REPORT END =====");
+    }
+
+    /** 每 20 条暂停 40ms：避免 vivo 对短时间大量日志丢行（Gaia 实测 432 行只收到 249 行）。 */
+    private static void throttleLogcat(int sent) {
+        if (sent % 20 == 0) {
+            try {
+                Thread.sleep(40);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     private File prepareFile(String name, String body) {
