@@ -9,7 +9,7 @@
 
 | 签名 | 作用 | 副作用 / 前提 |
 | --- | --- | --- |
-| `virtualPackageInfo(packageName, flags): PackageInfo?` | `virtualPm.getPackageInfo` + 缺签名时 `fillLegacySignatures` | `fillLegacySignatures` 仅在 `flags` 含 `GET_SIGNATURES` 且 `info.signatures == null` 时调 `context.packageManager.getPackageArchiveInfo` |
+| `virtualPackageInfo(packageName, flags): PackageInfo?` | `virtualPm.getPackageInfo` + 缺签名时 `fillLegacySignatures` | `fillLegacySignatures` 仅在 `flags` 含 `GET_SIGNATURES` 且 `info.signatures == null` 时调 `context.packageManager.getPackageArchiveInfo`；**返回 null 时兜底 `ApkSigningBlock.certificates(File(apkPath))`（v2/v3 证书 DER → `Signature[]`，2026-12-16）** |
 | `virtualApplicationInfo(packageName, flags): ApplicationInfo?` | 透传 `virtualPm.getApplicationInfo` | — |
 | `virtualActivityInfo(component, flags): ActivityInfo?` | 透传 `virtualPm.getActivityInfo` | — |
 | `activityTheme(packageName, activityName): Int` | 取虚拟包的 activity 主题 | `virtualPm.getPackageInfo(..., GET_ACTIVITIES or GET_META_DATA)`，转 `selectActivityTheme` |
@@ -25,6 +25,7 @@
 | 无行为变化（S4c 等价搬迁，对照 `_ref` 旧 `PackageManagerProxy`: `getActivityTheme` / `fillLegacySignatures` / `parseApkDirect` / `extractSignatures` / `buildApplicationInfo` 与三个 virtual 分支） | 规则 10：搬运不改语义 | 等价 | `PackageInfoFactoryTest`（5 条）；`PMProxy` 日志文案逐字不变（`Returning virtual PackageInfo for …`、`fillLegacySignatures: …`） |
 | `fillLegacySignatures` 的 v149 长注释压缩为一行 | 规则 8：详细描述在文档 | 中性（注释） | — |
 | `activityTheme` 拆出 `selectActivityTheme` 纯函数 | 便于纯 JVM 单测（原实现无法测试） | 中性偏差（等价重构） | `PackageInfoFactoryTest` |
+| `fillLegacySignatures` 增加 APK Signing Block（v2/v3）兜底（2026-12-16） | 容器内 `getPackageArchiveInfo(容器私有 apkPath, GET_SIGNATURES)` 返回 null（`sign.sha1=(none)`，日志 `archive/signatures null`）→ 直接解析 APK 的 Signing Block 证书 | 修复（对齐真机 `signatures`） | `ApkSigningBlock.certificates` / 单测 `ApkSigningBlockTest`；探针 `OAID sign.sha1` 非 `(none)` |
 
 ## 约束与坑
 

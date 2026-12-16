@@ -9,7 +9,8 @@
 
 | 判定 | 规则 |
 | --- | --- |
-| `isHostPackageVisible(context, instanceId, pkg, hostSystem)` | 系统包/宿主自身包 → 可见；guest `hiddenHostPackages` → 隐藏；guest `visibleHostPackages` → 可见；`GlobalPackageConfigStore.hostPackages`（宿主全局包名）→ 可见；`globalWhitelist` → 可见；否则隐藏 |
+| `isContainerPackageName(pkg)` | `pkg == VirtualConstants.HOST_PACKAGE`（`com.nextvm.app`）或含 `nextvm`（忽略大小写）→ true（**纯函数**） |
+| `isHostPackageVisible(context, instanceId, pkg, hostSystem)` | **容器包（`isContainerPackageName`）→ 隐藏（最先判）**；系统包/宿主自身包 → 可见；guest `hiddenHostPackages` → 隐藏；guest `visibleHostPackages` → 可见；`GlobalPackageConfigStore.hostPackages`（宿主全局包名）→ 可见；`globalWhitelist` → 可见；否则隐藏 |
 | `isVirtualPackageVisible(context, instanceId, pkg)` | 默认全部可见；guest `hiddenVirtualPackages` 列出则隐藏 |
 | `isHostCallAllowed(context, instanceId, pkg)` | guest `hiddenHostPackages` → 否；guest `visibleHostPackages` → 是；`globalWhitelist` → 是（但不得超过 guest 的隐藏） |
 | `isHostUserInstalledPackage(pkg)` | 宿主上是否用户安装包（`FLAG_SYSTEM == 0`，走 `HostPackageQuery`） |
@@ -20,6 +21,7 @@
 | 偏差 | 原因 | 类型 | 观测 |
 | --- | --- | --- | --- |
 | 新增四层规则（2026-12-15，用户口径） | 宿主列表真实 + 内部包默认可见 + guest 可调 + 全局白名单 | 必要偏差（设计变更） | 真机 W45 / 配置内容 |
+| 新增「容器包一律隐藏」（2026-12-16，用户口径）：`isContainerPackageName` 命中 → false，**优先于** `hostSystemPackage` | deepseek 启动 trace 见 `getPackageInfo(com.nextvm.app)` 与 `telephony.getNetworkTypeForSubscriber(…, com.nextvm.app)` → 容器包名被应用看到；要求包可见性排除任何带容器字样的包 | 对齐（用户口径） | `PackageVisibilityPolicyTest`；容器探针/`debug-trace.log` 不再出现 `PackageInfo(com.nextvm.app)` |
 
 ## 约束与坑
 
