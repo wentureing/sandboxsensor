@@ -49,6 +49,9 @@ env:
   GRADLE_VERSION: '8.9'
   CACHE_EPOCH: 'v2'
 
+  # 只编 arm64-v8a（app / core:hook 的 ndk.abiFilters 都读它；默认也是 arm64-v8a）
+  ABI_FILTERS: 'arm64-v8a'
+
 jobs:
   container:
     runs-on: ubuntu-latest
@@ -121,8 +124,14 @@ jobs:
           # 目的：container-build 直接复用 module-test 已下载好的依赖（含 junit 等 test 依赖），
           # 避免 Maven Central 429（实测 junit:junit:4.13.2 POM 被限流）。
           # hashFiles 让 libs 变更（如 junit 升版）时自然失效。
-          key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}
+          #
+          # 2026-12-16：key 末尾加 run_id → 每次都能把新的 ~/.gradle/caches
+          # （含 build-cache-1 编译产物缓存）写回；restore-keys 恢复到最近一份。
+          # 原固定 key 时 cache hit 后 actions/cache 不再保存（"not saving cache"），
+          # build-cache-1 永远是首份旧内容 → 新代码的编译任务进不了缓存。
+          key: gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}-${{ github.run_id }}
           restore-keys: |
+            gradle-home-${{ env.GRADLE_VERSION }}-libs-${{ hashFiles('container/gradle/libs.versions.toml') }}-${{ env.CACHE_EPOCH }}-
             gradle-home-${{ env.GRADLE_VERSION }}-libs-
             gradle-home-${{ env.GRADLE_VERSION }}-
 
@@ -134,10 +143,13 @@ jobs:
       # 把 junit/hamcrest 等 test 依赖落进缓存，后续构建直接复用。
       # 失败不阻断（单测阶段还有一次带 429 识别的重试）。
       - name: Warm up test dependencies (junit etc.)
-        if: steps.gradle-cache.outputs.cache-hit != 'true'
         working-directory: container
         continue-on-error: true
         run: |
+          if [ -d "$HOME/.gradle/caches/modules-2/files-2.1/junit" ]; then
+            echo "test deps present in restored cache, skip warmup"
+            exit 0
+          fi
           set -o pipefail
           ./gradlew :core:sandbox:dependencies \
             --configuration debugUnitTestRuntimeClasspath 2>&1 | tail -n 30
@@ -190,8 +202,8 @@ jobs:
           chmod +x ./gradlew
           # 2026-12-15：强化并行 —— --parallel + --max-workers=8（runner 4 vCPU/16GB，I/O 等待多）；
           # 不用 --no-daemon：同一 job 后续 Unit tests 可复用 daemon（省一次 JVM 启动/配置）。
-          # CMake/NDK 不额外优化（暂不要求）；gradle.properties 已有 org.gradle.parallel/caching=true。
-          ./gradlew ${{ inputs.task || ':app:assembleDebug' }} --parallel --max-workers=8 --stacktrace
+          # 2026-12-16：--configuration-cache（配置阶段 ~39s 复用）；ABI_FILTERS 只编 arm64-v8a。
+          ./gradlew ${{ inputs.task || ':app:assembleDebug' }} --parallel --max-workers=8 --configuration-cache --stacktrace
 
       # 构建后校验：APK 的签名证书必须与注入的 keystore 一致。
       # 这一步是"结构上不可能漂移"的保证 —— 参考阅读器开发的
