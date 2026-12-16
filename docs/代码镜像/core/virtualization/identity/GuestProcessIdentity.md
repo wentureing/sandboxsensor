@@ -25,3 +25,4 @@
 - 调用点：`GuestApplicationBinder.bindApplication` 开头（每 guest 进程一次，含子进程）。
 - 不能依赖 `SandboxManager`（gobject 单例无 DI）；`identityDir` 由调用方从 `virtualContext.filesDir.parentFile` 传入。
 - 不得写 `GuestBreadcrumb`（会污染 golden C1–C12）。
+- 2026-12-16：AOSP `Settings$Secure.sNameValueCache` 反射覆盖已拆到 `SettingsAndroidIdOverride`（`install` 里调 `apply`）。
