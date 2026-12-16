@@ -22,6 +22,7 @@
 | --- | --- | --- | --- |
 | 新增四层规则（2026-12-15，用户口径） | 宿主列表真实 + 内部包默认可见 + guest 可调 + 全局白名单 | 必要偏差（设计变更） | 真机 W45 / 配置内容 |
 | 新增「容器包一律隐藏」（2026-12-16，用户口径）：`isContainerPackageName` 命中 → false，**优先于** `hostSystemPackage` | deepseek 启动 trace 见 `getPackageInfo(com.nextvm.app)` 与 `telephony.getNetworkTypeForSubscriber(…, com.nextvm.app)` → 容器包名被应用看到；要求包可见性排除任何带容器字样的包 | 对齐（用户口径） | `PackageVisibilityPolicyTest`；容器探针/`debug-trace.log` 不再出现 `PackageInfo(com.nextvm.app)` |
+| 例外（仅在 `PackageManagerProxy`，不在 Policy）：**WebView（Chromium）调用方**查容器包名 → 映射为 guest 自己的 PackageInfo/ApplicationInfo（非 null，不是容器信息） | Chromium `BuildInfo.getAll` 查宿主包名，null → `ExceptionInInitializerError`（WebView 崩）；用户要求限制谁知道容器包存在 → 只有 WebView 调用方放行（`WebViewCallerDetector`） | 必要偏差（对齐真机 WebView 可用） | `WebViewCallerDetectorTest`；`Mapping container PackageInfo … (webview caller)` 日志 |
 
 ## 约束与坑
 
