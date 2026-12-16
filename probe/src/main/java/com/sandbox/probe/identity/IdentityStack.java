@@ -17,6 +17,7 @@ public final class IdentityStack {
         WvRunner r = new WvRunner("ID");
         r.add("IDkey", new IdentityKeyStep(act, sink));
         r.add("PKGkey", new PackageKeyStep(act, sink));
+        r.add("PKGINFO", new SelfPkgInfoStep(act, sink));
         r.add("OAID", OaidStack.step(act, sink));
         return r;
     }
