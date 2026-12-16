@@ -400,5 +400,9 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | 厂商 OAID 通道 | 旧探针：仅 `com.vivo.vms` resolve，裸 Intent bind 被拒（**调用不对**）；正确入口 `query content://com.vivo.vms.IdProvider/IdentifierId/OAID`，shell 实测返回 `len64`（`persist.sys.identifierid.supported=1`） | 待新探针重测 | 待新探针重测 | 新探针 `OaidProbe` 已按各厂商正确入口重写；是否合成 OAID 待用户决策（见三方对照记录 §五） |
 | 包可见性 | 探针全 NameNotFound | webview/via 可见 | **三者皆可见**（hostPackages 全可见） | 范围待确认 |
 
-**未完成代码（批次 I–V 全部未写）**：`DeviceIdentity/IdentitySource/DeviceIdentityDeriver/IdentityFile/GuestProcessIdentity`、`CmdReceiver IDENTITY_GEN/SHOW/SET`、
-`setSettingsOverride` 调用点、Telephony 显式异常语义、`Build` spoofer、签名/MAC/AAID。
+**骨架已落（2026-12-15，容器 `2fa216e`，零行为变化）**：
+`core/model/.../identity/DeviceIdentity.kt`、`DeviceIdentityDeriver.kt`、`IdentityFile.kt`、`DeviceIdentifierPolicy.kt`、`GuestPermissionPolicy.kt`，
+`core/virtualization/.../identity/GuestProcessIdentity.kt`；`GuestApplicationBinder.bindApplication` 挂 `install` 占位；`CmdReceiver` 增 `IDENTITY_GEN/SHOW/SET` 占位（只记 `state=stub`）。
+镜像文档：`../代码镜像/core/model/identity/*.md`、`../代码镜像/core/virtualization/identity/GuestProcessIdentity.md`；变更记录：`../输出/变更/20261215-容器设备身份与标识策略骨架.md`。
+
+**未写实现（批次 I–V 全部未实现，骨架内为 `TODO`）**：deriver/文件读写、`setSettingsOverride` 调用点、Telephony 显式异常接入（`TelephonyManagerProxyHandler`）、权限视图接入、`Build` spoofer、签名/MAC/AAID。

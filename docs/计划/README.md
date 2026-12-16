@@ -26,11 +26,11 @@
 
 | # | 差距（容器 vs 真机/Gaia） | 现状（代码） | 目标 | 证据 |
 | --- | --- | --- | --- | --- |
-| **1** | **`telephony.getImei/getDeviceId/getImei(slot)`**：真机/Gaia=SecurityException；容器=**null** | `SystemServiceProxyManager` 仍走旧回落（`getDeviceProfileForPid` 空表→原调用），且部分分支返回 null | 按 AOSP：Android 10+ 普通 app 抛 `SecurityException`（同 type/文案）；`mode=null reason=api29-lock` 日志 | 三方对照 §二·补 |
-| **2** | **`telephony.getMeid`**：真机/Gaia=SecurityException；容器=**返回值** `len14:58****59` | 未接批次 III | 同上（同样抛异常，不给值） | 同上 |
+| **1** | **`telephony.getImei/getDeviceId/getImei(slot)`**：真机/Gaia=SecurityException；容器=**null** | `SystemServiceProxyManager` 仍走旧回落（`getDeviceProfileForPid` 空表→原调用），且部分分支返回 null；**策略骨架 `DeviceIdentifierPolicy`（`2fa216e`，`TODO`）已落** | 按 AOSP：Android 10+ 普通 app 抛 `SecurityException`（同 type/文案）；`mode=null reason=api29-lock` 日志 | 三方对照 §二·补 |
+| **2** | **`telephony.getMeid`**：真机/Gaia=SecurityException；容器=**返回值** `len14:58****59` | 未接批次 III（同上骨架已落） | 同上（同样抛异常，不给值） | 同上 |
 | **3** | **`Build.getSerial()`**：真机/Gaia=SecurityException(uid…)；容器=`IllegalArgumentException: Invalid callingPackage or callingPackage does not belong to caller's uid` | PackageManager 身份校验（callingPackage/uid）未一致 | 与真机同异常类型/文案 | 同上 |
-| **4** | **`ANDROID_ID`**：Gaia 独立（`57…17`）、容器=宿主（`91…0d`） | `ContentResolverProxy.setSettingsOverride` **无调用者**；`IdentitySpoofingEngine` 只 `initialize()` | 按设计：`GuestProcessIdentity`/落盘 `identity.json` + `setSettingsOverride(instanceId,"android_id", derive)`（默认 derive，可 host） | 同上 |
-| **5** | **运行时权限状态**：宿主/Gaia `READ_PHONE_STATE/READ_PHONE_NUMBERS`=granted；**容器全 denied** | `checkSelfPermission` 代理口径未与宿主同构（A2 降级记录） | guest 权限视图与宿主一致（或按开关） | 同上 |
+| **4** | **`ANDROID_ID`**：Gaia 独立（`57…17`）、容器=宿主（`91…0d`） | `ContentResolverProxy.setSettingsOverride` **无调用者**；`IdentitySpoofingEngine` 只 `initialize()`；**批次 I 骨架已落**（`DeviceIdentity`/`IdentityFile`/`DeviceIdentityDeriver`/`GuestProcessIdentity`，`2fa216e`；`TODO` 未实现；`bindApplication` 已挂 `install` 占位；`CmdReceiver` 已有 `IDENTITY_GEN/SHOW/SET` 占位） | 按设计：`GuestProcessIdentity`/落盘 `identity.json` + `setSettingsOverride(instanceId,"android_id", derive)`（默认 derive，可 host） | 同上 |
+| **5** | **运行时权限状态**：宿主/Gaia `READ_PHONE_STATE/READ_PHONE_NUMBERS`=granted；**容器全 denied** | `checkSelfPermission` 代理口径未与宿主同构（A2 降级记录）；**策略骨架 `GuestPermissionPolicy` 已落**（`TODO`，未接 `VirtualPermissionManager`） | guest 权限视图与宿主一致（或按开关） | 同上 |
 | **6** | **`networkType`**：宿主/Gaia=20；容器=**13** | telephony 代理未覆盖/返回不同 | 与真机同值 | 同上 |
 | **7** | **`WifiInfo.getMacAddress()`**：宿主（无权限）=SecurityException；容器/Gaia=返回 `02:00:…` | 权限声明差异 + 无权限门控 | 权限语义对齐（无 `ACCESS_WIFI_STATE` 应异常；有则返回 02:00:…） | 同上 |
 | **8** | **包可见性过宽**：容器三者皆可见（wechat/webview/via）；宿主探针全 NameNotFound；Gaia 仅 webview/via 可见 | 四层模型 `hostPackages` 全部可见 | 明确「全局宿主列表可见」是否 intended；若是，记录为设计偏差；否则改回按 guest 白名单 | 同上 |
