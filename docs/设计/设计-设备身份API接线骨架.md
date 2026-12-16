@@ -397,7 +397,7 @@ adb -s 10AFA8169Z0039G shell "run-as com.nextvm.app cat files/checks.log" | Sele
 | 运行时权限 `READ_PHONE_STATE/NUMBERS` | granted | granted | **denied** | 待补 |
 | `networkType` | 20 | 20 | **13** | 待补 |
 | `WifiInfo.getMacAddress()` | SecurityException（无权限） | 返回 02:00… | 返回 02:00… | 按权限语义对齐 |
-| 厂商 OAID 通道 | 旧探针：仅 `com.vivo.vms` resolve，裸 Intent bind 被拒（**调用不对**）；正确入口 `query content://com.vivo.vms.IdProvider/IdentifierId/OAID`，shell 实测返回 `len64`（`persist.sys.identifierid.supported=1`） | 待新探针重测 | 待新探针重测 | 新探针 `OaidProbe` 已按各厂商正确入口重写；是否合成 OAID 待用户决策（见三方对照记录 §五） |
+| 厂商 OAID 通道 | 旧探针裸 Intent bind 被拒（**调用不对**）；正确入口 `query content://com.vivo.vms.IdProvider/IdentifierId/OAID`；新探针 `b9ae0e9`：宿主 `len64:e8****b4` | 待测 | `3a61050`：`len64:e8****b4`（=宿主，正确） | 结论：vivo OAID 可用且透传即真机行为；剩 AAID 差异 / 容器 `signatures=(none)` / 权限视图归因（三方对照记录 §五） |
 | 包可见性 | 探针全 NameNotFound | webview/via 可见 | **三者皆可见**（hostPackages 全可见） | 范围待确认 |
 
 **骨架已落（2026-12-15，容器 `2fa216e`，零行为变化）**：
