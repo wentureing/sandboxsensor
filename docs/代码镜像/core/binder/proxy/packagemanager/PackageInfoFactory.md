@@ -29,6 +29,8 @@
 
 ## 约束与坑
 
+- 2026-12-17：`fillPermissionFlags` 每个权限位 = `REQUESTED_PERMISSION_REQUIRED | (GRANTED if granted)`（补 REQUIRED 位；探针 `PKGINFO perms flags0` 应为 2/3）。
+
 - 2026-12-16：`virtualPackageInfo` 新增 `fillPermissionFlags`（`GET_PERMISSIONS` 时按 `GuestPermissionDecision.decide` 填 `requestedPermissionsFlags`；**不 noteUsed** → 跟随 used 集）；`fillLegacySignatures` 的 APK 路径优先 `virtualPm.getRecord(pkg)?.virtualApp?.apkPath`（假说 A 修复）。
 
 - **不可纯 JVM 测的部分**：`virtualPackageInfo` / `fillLegacySignatures` / `parseApkDirect` / `buildApplicationInfo` 依赖 `Context.packageManager`、`VirtualPackageManagerService`（Android 对象），因此没有对应单测；只有 `selectActivityTheme` 是纯逻辑被覆盖。

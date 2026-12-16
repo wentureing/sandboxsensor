@@ -20,6 +20,10 @@
 | 不用 `AppGlobals.getInitialApplication()`（原 S1–S3 实现） | `AppGlobals` 是 hidden API，SDK 编译不可见（`module-test` 报 Unresolved reference）；且 guest 进程里 `mInitialApplication` 已被替换为 guest Application | 必要偏差 | `package-config.json` 的 `hostPackages` 是否非空；跨包启动门拒绝日志 |
 | 直接反射原始 IPackageManager，而不是 `context.packageManager` | 后者会再次进入 `PackageManagerProxy.invoke`，形成递归，并被 guest 隐藏规则挡掉 | 必要偏差 | — |
 
+## 2026-12-17 增补（D1 已安装包列表）
+
+- 新增 `installedPackages(flags)` / `installedApplications(flags)` / `invokeList(name, flags)`：一次反射取宿主全量（`getInstalledPackages`/`getInstalledApplications`，兼容 `(long,int)`/`(int,int)` 与 `ParceledListSlice.getList()`）；供 `PackageManagerProxy.handleGetInstalledPackages/Applications` 合并宿主快照可见包（`hostPackages` ∩ `isHostPackageVisible`，排除容器包）。
+
 ## 约束与坑
 
 - 纯 JVM 不可测：依赖 `android.content.pm.ApplicationInfo` 与动态代理 `original`；因此没有 `*Test.kt`，验证走真机探针（W45）与 `module-test` 编译。

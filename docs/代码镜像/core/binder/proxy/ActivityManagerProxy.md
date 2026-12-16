@@ -79,6 +79,10 @@ handleStartActivity          前置过滤 + 换 callingPackage + 编排
 | **retry 用的 stub 也调 `onGuestStarted`** | 一次 `startActivity` 可能触发两次回调 | **必要偏差**：两个 stub 都真的被占用了，不记就会泄漏 | `hook guest-start-result ... retry=true` |
 | **`clearSingleTopSemantics()` 抹 flag** | 会改变 guest 原始 intent 语义 | **必要偏差**：不清就会折叠（v77 实测） | `origFlags=` vs 实际 `flags=` |
 
+## 2026-12-17 增补（D3 exitReasons）
+
+- 新增 `getHistoricalProcessExitReasons` handler（`handleHistoricalExitReasons`）：参数 pkg 是 guest 自身/虚拟包 → 返回空 `ArrayList<ApplicationExitInfo>()`（不调系统）；其它包走原逻辑。原因：AOSP 只在 target appId ≠ caller appId 时要求 DUMP；容器里 guest 包在系统 PMS 不存在（INVALID_UID）→ 抛 SecurityException → 通用 catch 吞成 null。探针 `ENV exitReasons=n=0`（空列表）；deepseek trace 不再出现 `AMS SecurityException swallowed for getHistoricalProcessExitReasons`。
+
 ## 约束与坑
 
 | # | 约束 |
