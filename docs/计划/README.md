@@ -33,7 +33,7 @@
 | **5** | **运行时权限状态**：宿主/Gaia `READ_PHONE_STATE/READ_PHONE_NUMBERS`=granted；**容器全 denied** | `checkSelfPermission` 代理口径未与宿主同构（A2 降级记录）；**策略骨架 `GuestPermissionPolicy` 已落**（`TODO`，未接 `VirtualPermissionManager`） | guest 权限视图与宿主一致（或按开关） | 同上 |
 | **6** | **`networkType`**：宿主/Gaia=20；容器=**13** | telephony 代理未覆盖/返回不同 | 与真机同值 | 同上 |
 | **7** | **`WifiInfo.getMacAddress()`**：宿主（无权限）=SecurityException；容器/Gaia=返回 `02:00:…` | 权限声明差异 + 无权限门控 | 权限语义对齐（无 `ACCESS_WIFI_STATE` 应异常；有则返回 02:00:…） | 同上 |
-| **8** | **包可见性过宽**：容器三者皆可见（wechat/webview/via）；宿主探针全 NameNotFound；Gaia 仅 webview/via 可见 | 四层模型 `hostPackages` 全部可见 | 明确「全局宿主列表可见」是否 intended；若是，记录为设计偏差；否则改回按 guest 白名单 | 同上 |
+| **8** | **包可见性过宽**：容器三者皆可见（wechat/webview/via）；宿主探针全 NameNotFound；Gaia 仅 webview/via 可见 | 四层模型 `hostPackages` 全部可见 | **已确认允许（设计选择）**：见 `记录-20261215` 用户口径「guest 查询 = 宿主全局包名 + 容器内部包名 + guest 配置 … 现阶段是有意的」；不再作为缺陷（文档已写明） | 同上 |
 | **9** | **厂商 OAID 通道**：旧探针裸 Intent bind 被拒 → **调用不对**；vivo 正确入口 `query(content://com.vivo.vms.IdProvider/IdentifierId/OAID)`；**三方（宿主/容器 `48ca717`/Gaia e5f7480）均 `len64:e8****b4`**；AAID 宿主=Gaia `ad****c3`，容器 `28****1b` | 探针 `Oaid*Step` 正确入口 + `<queries>`；容器无需补 OAID（透传即真机行为） | 剩：AAID 容器差异、容器 `sign.sha1=(none)`、`perm.asus=0`（声明即授）、`wifi.mac`（容器返 02:00… vs 真机 SecurityException）、容器异常文案缺方法名前缀（`getImeiForSlot:`/`getMeidForSlot:`/`getDeviceId:`）、Gaia 本次 `ANDROID_ID`=宿主 | `../输出/记录/记录-20261215-三方设备指纹对照-宿主容器Gaia.md` §5.6 |
 | **10** | **WebView `file://` MIME ❌ + via `/storage/emulated/0/vsandbox/<pkg>` 后门仍在** | 未修（getDataDir 合成→text/plain；后门为 workaround） | 见 `../计划/计划-WebView本地根因-ContextUtils-20261214.md`（A/B/C 三选一；P4 拆后门） | `../记录/记录-20261214-*` |
 | **11** | **deepseek 启动 NPE**（`oz6.H0` 读 `oz6.s` 为 null） | 包可见性已修（getPackageInfo 真实返回）但仍崩；AmTrace 看到设备 ID 链全空 + `getHistoricalProcessExitReasons` DUMP 拒绝 | 先做 #1–#5 的标识/权限对齐 → 复测；不行再 baksmali/对照 | `../输出/调研/调研-20261215-deepseek启动路径建模.md`、记录 12-15 |
@@ -48,6 +48,8 @@
 - 计划目录 11 月旧计划归档/废弃；`STATUS.md` / `README.md` / `计划/README.md` 重写；`AGENTS.md` 同步 CI 并行/代理异常/复用脚本/探针 108 项/行为真实理念。
 
 ---
+
+> **讨论稿（待确认，2026-12-16）**：`计划-20261216-权限配置与代理架构收敛.md` —— 权限配置文件（全局 `permissions-global.json` + guest `permissions.json` + `PermissionViewPolicy`）、OAID 行为结论（已一致，无需改）、包可见性确认（允许）、删除死代码（`ContentResolverProxy` 657 行 / `IdentitySpoofingEngine` 640 行）、`SystemServiceProxyManager` 3591 行拆分、`GuestCaller` 单源。
 
 ## 一、现在做（12-15 晚）
 
