@@ -19,6 +19,7 @@
 | 去线程名、只认近栈顶 8 帧（2026-12-16 晚，被推翻） | 探针（app 代码）在 WebView 回调线程里被线程名判据误判 | —— | 见下一行 |
 | 全栈 + 只认 `org.chromium.base.BuildInfo`（2026-12-16 深夜） | 8 帧限制漏掉 `BuildInfo.getAll`（距栈顶 >10 帧）→ `getPackageInfo(com.nextvm.app)` null → `NoClassDefFoundError: WV.db`（probe 18:40 / via 18:41） | 修复 | via/probe 恢复 |
 | **紧邻帧判据**（2026-12-17，D6 缓解） | 全栈判据被探针（WebView 回调栈里含 `BuildInfo` 帧）误中 → `PKGINFO container=pkg:com.sandbox.probe`（Gaia 是 `EX=NameNotFoundException`）；用户口径「WebView 非紧急 → 先缓解」：只认 `BuildInfo` 紧邻在 `ApplicationPackageManager.getPackageInfo` 之后 | 缓解（精确到调用点） | 单测 4 条；探针 `PKGINFO container` 应回到 `EX`；via/probe WebView 仍不崩 |
+| **紧邻帧失败 → 回退到全栈 `BuildInfo`**（2026-12-17，容器 `1c2a86e`） | 实测「严重故障」：via / probe 启动即崩 `ExceptionInInitializerError` ← `BuildInfo.<init>` NPE（`getPackageInfo("com.nextvm.app")` 得 null）——via 的真实调用栈里 `ApplicationPackageManager.getPackageInfo` 之后第一个非框架帧不是 `org.chromium.base.BuildInfo`，紧邻帧判据判 false → 返回 null → 崩；**yespdf 不用 WebView 所以能启动** | 回退（保启动） | via/probe 恢复；探针 `PKGINFO container=pkg:<guest>` 误映射回归（D6 待 ClassLoader 判据解决）；D1/D2/D3/D5 待新 build 验证 |
 
 ## 约束与坑
 
